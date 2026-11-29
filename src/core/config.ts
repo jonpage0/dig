@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { chmod, mkdir, mkdtemp, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import TOML from "@iarna/toml";
 import { Context, Effect, Layer, Redacted, Schema, Semaphore } from "effect";
@@ -21,6 +21,44 @@ export function stateDirectory(env: NodeJS.ProcessEnv = process.env): string {
 
 export const configPath = (state = stateDirectory()): string => join(state, "config.toml");
 export const keysPath = (state = stateDirectory()): string => join(state, "keys.env");
+export const tempDirectory = (state = stateDirectory()): string => join(state, "tmp");
+
+/**
+ * Returns a writable temporary base directory: prefers `os.tmpdir()` when it exists on disk,
+ * otherwise creates and returns `<state>/tmp` (mode `0700`) so a detached daemon never fails
+ * with `ENOENT` after its launching host removes a per-run `TMPDIR`.
+ */
+export function writableTempBaseSync(state = stateDirectory()): string {
+  const candidate = tmpdir();
+  try {
+    if (statSync(candidate).isDirectory()) return candidate;
+  } catch {
+    // Fall back to Dig's own durable state temp directory.
+  }
+  const fallback = tempDirectory(state);
+  mkdirSync(fallback, { recursive: true, mode: 0o700 });
+  return fallback;
+}
+
+export async function writableTempBase(state = stateDirectory()): Promise<string> {
+  const candidate = tmpdir();
+  try {
+    if ((await stat(candidate)).isDirectory()) return candidate;
+  } catch {
+    // Fall back to Dig's own durable state temp directory.
+  }
+  const fallback = tempDirectory(state);
+  await mkdir(fallback, { recursive: true, mode: 0o700 });
+  return fallback;
+}
+
+export function makeTempSubdirSync(prefix: string, state = stateDirectory()): string {
+  return mkdtempSync(join(writableTempBaseSync(state), prefix));
+}
+
+export async function makeTempSubdir(prefix: string, state = stateDirectory()): Promise<string> {
+  return mkdtemp(join(await writableTempBase(state), prefix));
+}
 export const sourceSetting = (id: string): string => `${id.replaceAll("-", "_")}_enabled`;
 
 export const WORKER_EFFORTS = [

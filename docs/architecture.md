@@ -56,6 +56,7 @@ The `dig` command (`src/service/cli.ts`, built with `effect/cli` and bundled as 
 | `service.json`, `service.log` | Daemon port, Bearer token, PID/version, and log. |
 | `search/models/` | Integrity-checked pinned BGE-small ONNX model weights (when semantic search is enabled). |
 | `tools/paper-search-mcp` | Optional Papers bridge install. |
+| `tmp/` | Private temporary directory (`0700`) used by the daemon and media/paper tools instead of inheriting transient host `TMPDIR` values. |
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
@@ -142,6 +143,7 @@ Plain files on disk remain the canonical archive and keep Dig's exact file contr
 ```
 
 - **Rebuildable index.** Deleting `dig.sqlite` loses zero research data: the next `library_list`, `library_search`, or `dig stats` scans the library and rebuilds `library_digs`, `library_reports`, `library_calls`, `search_fts`, and `search_passages` directly from the plain files on disk.
+- **Linked Git worktrees.** `dig_start` resolves linked Git worktrees (`.git` file with `commondir` pointing to a main checkout's `.git`) back to their main repository path so ephemeral worktrees share one library project folder. Primary checkouts, Git submodules, bare-repo worktrees, and non-Git directories stay as passed; `library_list`, `library_search`, and `dig list` match by canonical worktree identity so historical digs recorded under an existing worktree path remain discoverable.
 - **Report structure.** Every saved report must start with its closed YAML `source_card` fence and include top-level `## Summary`, `## Evidence Highlights`, `## Needs Follow-Up`, and `## Negative Evidence (when relevant)` headings (`reportParts` in `src/core/markdown.ts`).
 - **Attribution.** Receipts naming `dig` belong to that dig and are claimed in `library_list` by the first later report of the same source in the same session, else the dig's `answer.md` (`claimedBy: null` if unclaimed). Legacy receipts without `dig` follow the same-session rule or appear as live activity.
 - **Read allowlist.** `library_read`, `dig://library/{file}`, and `/api/library/read` enforce canonical path containment (refusing symlinks outside the library) AND `isResearchFile`: only `<project>/digs/<dig>/*.md`, `<project>/sessions/<session>/calls.jsonl`, `<project>/sessions/<session>/raw/*.json`, and `youtube-transcripts/*.md` are readable. Changing `library` can never expose `keys.env` or arbitrary host files.

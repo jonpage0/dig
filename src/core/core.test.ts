@@ -1,17 +1,34 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { Effect, Layer, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
-import { catalogMetaFromPlugins, keysPath, makeConfigLayer, makeKeysLayer, ConfigService, KeysService } from "./config.ts";
+import {
+  catalogMetaFromPlugins,
+  keysPath,
+  makeConfigLayer,
+  makeKeysLayer,
+  makeTempSubdir,
+  makeTempSubdirSync,
+  tempDirectory,
+  ConfigService,
+  KeysService,
+} from "./config.ts";
 import { dbPath, makeDigDbLayer } from "./db.ts";
 import { FreeHttp, makeFreeClient, makePaidClient, PaidHttp, paidRequest } from "./http.ts";
-import { LibraryService, makeLibraryLayer } from "./library.ts";
+import {
+  canonicalProjectPath,
+  createProjectMatcher,
+  LibraryService,
+  makeLibraryLayer,
+  projectFolder,
+} from "./library.ts";
 import { defineAction, defineSource, meteredBilling, outcome, schemaToMcpJson } from "./plugin.ts";
 import { ProgressHub } from "./progress.ts";
 import { makeSearchLayer, SearchService } from "./search.ts";
@@ -750,6 +767,219 @@ describe("Dig 2.0 Effect 4.1.5 Core Foundation", () => {
 
       const both = await snapshotWith("MIXED_REQUIRED_KEY=c\nMIXED_EXTRA_KEY=b\n");
       assert.equal(both.get("mixed")?.readiness, "ready");
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("makeTempSubdir falls back to <state>/tmp when TMPDIR points at a deleted directory", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "dig-core-tmpdir-"));
+    const prev = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+    try {
+      const missing = join(tmp, "deleted-host-tmp");
+      process.env.TMPDIR = missing;
+      process.env.TMP = missing;
+      process.env.TEMP = missing;
+      const syncDir = makeTempSubdirSync("dig-yt-", tmp);
+      const asyncDir = await makeTempSubdir("dig-vid-", tmp);
+      assert.ok(syncDir.startsWith(tempDirectory(tmp)), `expected fallback under state/tmp, got ${syncDir}`);
+      assert.ok(asyncDir.startsWith(tempDirectory(tmp)), `expected fallback under state/tmp, got ${asyncDir}`);
+      assert.equal((await stat(syncDir)).isDirectory(), true);
+      assert.equal((await stat(asyncDir)).isDirectory(), true);
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("canonicalProjectPath groups linked Git worktrees under the main checkout without affecting submodules, bare repos, or historical digs", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "dig-core-wt-"));
+    const state = join(tmp, "state");
+    const mainRepo = join(tmp, "myrepo");
+    const worktree = join(tmp, "ephemeral-wt");
+    const bareRepo = join(tmp, "bare.git");
+    const bareWt = join(tmp, "bare-wt");
+    const git = (cwd: string, args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Dig Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Dig Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+    try {
+      await mkdir(join(mainRepo, "packages", "app"), { recursive: true });
+      git(mainRepo, ["init", "-b", "main"]);
+      await writeFile(join(mainRepo, "packages", "app", "README.md"), "# app\n");
+      git(mainRepo, ["add", "."]);
+      git(mainRepo, ["commit", "-m", "init"]);
+      git(mainRepo, ["worktree", "add", worktree, "-b", "feat"]);
+
+      // Fake submodule boundary inside the worktree: `.git` file pointing to modules with no `commondir`.
+      const subDir = join(worktree, "vendor-sub");
+      const modGitDir = join(mainRepo, ".git", "modules", "vendor-sub");
+      await mkdir(subDir, { recursive: true });
+      await mkdir(modGitDir, { recursive: true });
+      await writeFile(join(subDir, ".git"), `gitdir: ${modGitDir}\n`);
+
+      // Bare repo + linked worktree must NOT collapse to `tmp`.
+      await mkdir(bareRepo, { recursive: true });
+      git(bareRepo, ["init", "--bare"]);
+      git(bareRepo, ["worktree", "add", "--orphan", "-b", "main", bareWt]);
+
+      assert.equal(await canonicalProjectPath(mainRepo), resolve(mainRepo));
+      assert.equal(await canonicalProjectPath(worktree), resolve(mainRepo));
+      assert.equal(
+        await canonicalProjectPath(join(worktree, "packages", "app")),
+        resolve(join(mainRepo, "packages", "app")),
+      );
+      assert.equal(await canonicalProjectPath(subDir), resolve(subDir));
+      assert.equal(await canonicalProjectPath(bareWt), resolve(bareWt));
+
+      const githubStub = defineSource({
+        id: "github",
+        group: "code",
+        label: "GitHub",
+        description: "Test stub",
+        about: "Test stub",
+        providers: [{ name: "GitHub" }],
+        billing: "Free",
+        actions: [],
+      });
+      const rt = await bootDigRuntime({ stateDir: state, plugins: [githubStub], accounts: [], loadKeys: false });
+      try {
+        // 1. New dig started from the linked worktree lands under the main repo's folder.
+        const wtDig = await rt.runPromise(
+          Effect.flatMap(LibraryService, (lib) =>
+            lib.startDig({ project: worktree, question: "Worktree canonical question" }),
+          ),
+        );
+        assert.equal(wtDig.project, resolve(mainRepo));
+        assert.ok(wtDig.handle.startsWith(`${projectFolder(mainRepo)}/`));
+        const resolvedWtDig = await rt.runPromise(
+          Effect.flatMap(LibraryService, (lib) => lib.resolveHandle(wtDig.handle)),
+        );
+        await rt.runPromise(
+          Effect.flatMap(LibraryService, (lib) =>
+            lib.saveReport({
+              dig: resolvedWtDig,
+              source: "github",
+              agent: "github",
+              content: [
+                "```yaml",
+                "source_card:",
+                "  source: github",
+                "```",
+                "# Canonical report",
+                "## Summary",
+                "Found canonicalworktreetoken in main folder.",
+                "## Evidence Highlights",
+                "- evidence",
+                "## Needs Follow-Up",
+                "- none",
+                "## Negative Evidence (when relevant)",
+                "- none",
+              ].join("\n"),
+            }),
+          ),
+        );
+
+        // 2. Historical dig written before canonicalization (stored under the worktree's own folder)
+        //    stays resolvable by handle, refreshable, and discoverable when querying from main or worktree.
+        const cfg = await rt.runPromise(Effect.flatMap(ConfigService, (c) => c.load()));
+        const oldFolder = projectFolder(worktree);
+        const oldDigId = "2026-11-26-1000-historical-worktree-dig";
+        const oldHandle = `${oldFolder}/${oldDigId}`;
+        const oldDigDir = join(cfg.library, oldFolder, "digs", oldDigId);
+        await mkdir(oldDigDir, { recursive: true });
+        await writeFile(
+          join(oldDigDir, "dig.md"),
+          [
+            "---",
+            `dig: ${JSON.stringify(oldDigId)}`,
+            'question: "Historical worktree question"',
+            `project: ${JSON.stringify(resolve(worktree))}`,
+            "mode: composed",
+            'started_at: "2026-11-26T10:00:00.000Z"',
+            `session: ${JSON.stringify(oldDigId)}`,
+            "---",
+            "# Historical worktree question",
+            "",
+          ].join("\n"),
+        );
+        await writeFile(
+          join(oldDigDir, "github.md"),
+          [
+            "---",
+            `dig: ${JSON.stringify(oldDigId)}`,
+            'source: "github"',
+            'agent: "github"',
+            'generated_at: "2026-11-26T10:01:00.000Z"',
+            `project: ${JSON.stringify(resolve(worktree))}`,
+            `session: ${JSON.stringify(oldDigId)}`,
+            "---",
+            "```yaml",
+            "source_card:",
+            "  source: github",
+            "```",
+            "# Historical report",
+            "## Summary",
+            "Found legacyworktreetoken in historical folder.",
+            "## Evidence Highlights",
+            "- evidence",
+            "## Needs Follow-Up",
+            "- none",
+            "## Negative Evidence (when relevant)",
+            "- none",
+          ].join("\n"),
+        );
+
+        const resolvedOld = await rt.runPromise(
+          Effect.flatMap(LibraryService, (lib) => lib.resolveHandle(oldHandle)),
+        );
+        assert.equal(resolvedOld.handle, oldHandle);
+
+        const refreshed = await rt.runPromise(
+          Effect.flatMap(LibraryService, (lib) =>
+            lib.startDig({ project: worktree, question: "Refreshed question", refreshes: oldHandle }),
+          ),
+        );
+        assert.equal(refreshed.project, resolve(mainRepo));
+
+        const matcherFromMain = await createProjectMatcher(mainRepo);
+        const matcherFromWt = await createProjectMatcher(worktree);
+        assert.equal(await matcherFromMain.matchesProject(worktree), true);
+        assert.equal(await matcherFromWt.matchesProject(mainRepo), true);
+        assert.equal(await matcherFromMain.matchesProject(bareWt), false);
+
+        const searchFromWt = await rt.runPromise(
+          Effect.flatMap(SearchService, (s) =>
+            s.search({ query: "legacyworktreetoken", mode: "keyword", project: worktree }),
+          ),
+        );
+        assert.equal(searchFromWt.hits.length, 1);
+        const searchFromMain = await rt.runPromise(
+          Effect.flatMap(SearchService, (s) =>
+            s.search({ query: "legacyworktreetoken", mode: "keyword", project: mainRepo }),
+          ),
+        );
+        assert.equal(searchFromMain.hits.length, 1);
+        const searchNewFromWt = await rt.runPromise(
+          Effect.flatMap(SearchService, (s) =>
+            s.search({ query: "canonicalworktreetoken", mode: "keyword", project: worktree }),
+          ),
+        );
+        assert.equal(searchNewFromWt.hits.length, 1);
+      } finally {
+        await rt.dispose();
+      }
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

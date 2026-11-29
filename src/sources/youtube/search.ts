@@ -2,18 +2,17 @@ import { execFile as execFileCb } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import TOML from "@iarna/toml";
 import { Effect, Result, Schema } from "effect";
-import { configPath, stateDirectory } from "../../core/config.ts";
+import { configPath, makeTempSubdirSync, stateDirectory } from "../../core/config.ts";
 import { freeRequest, type FreeHttp, type KeepRaw } from "../../core/http.ts";
 import {
   defineAction,
@@ -593,7 +592,7 @@ export const youtubeAction = defineAction({
             Effect.tryPromise({
               try: async () => {
                 signal.throwIfAborted();
-                const tempDir = mkdtempSync(join(tmpdir(), "dig-youtube-"));
+                const tempDir = makeTempSubdirSync("dig-youtube-");
                 try {
                   const fetched: Array<PromiseSettledResult<Caption | null>> = [];
                   let next = 0;

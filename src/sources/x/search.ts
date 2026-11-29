@@ -22,6 +22,7 @@ import {
   num,
   READS_NOTE,
   rec,
+  RECENT_WINDOW_MS,
   SEARCH_LIMIT,
   SEARCH_LIMIT_MAX,
   searchPages,
@@ -38,6 +39,21 @@ import {
 const SORT_VALUES = ["recency", "relevancy"] as const;
 const GRANULARITIES = ["minute", "hour", "day"] as const;
 type Granularity = (typeof GRANULARITIES)[number];
+
+function recentStartTimeError(
+  start: string | null,
+  archive: boolean,
+  noun: "search" | "count",
+): string | null {
+  if (archive || !start) return null;
+  const ms = Date.parse(start);
+  if (!Number.isFinite(ms) || ms >= Date.now() - RECENT_WINDOW_MS) return null;
+  const hint =
+    noun === "search"
+      ? "Pass archive: true to search the full archive (at 1 request/sec), or use a start_time within the last 7 days; no request was sent."
+      : "Pass archive: true to count across the full archive, or use a start_time within the last 7 days; no request was sent.";
+  return `start_time (${start}) is more than 7 days old; X's recent ${noun} only covers the last 7 days. ${hint}`;
+}
 
 export const XSearchPostsSchema = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -83,6 +99,8 @@ export const xSearchPostsAction = defineAction({
       const sort = args.sort === "relevancy" ? "relevancy" : "recency";
       const inc = newIncludes();
       const start = startTime(args, archive);
+      const windowError = recentStartTimeError(start, archive, "search");
+      if (windowError) return failed(windowError);
       const result = yield* searchPages(
         archive ? "all" : "recent",
         {
@@ -181,6 +199,8 @@ export const xCountPostsAction = defineAction({
           : "day";
       const endpoint = archive ? "/2/tweets/counts/all" : "/2/tweets/counts/recent";
       const start = startTime(args, archive);
+      const windowError = recentStartTimeError(start, archive, "count");
+      if (windowError) return failed(windowError);
       const buckets: Array<{ readonly start: string; readonly end: string; readonly count: number }> = [];
       let reportedTotal: number | null = 0;
       let pageToken: string | null = null;

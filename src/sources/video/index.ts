@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative } from "node:path";
 import { Duration, Effect, Result, Schema } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { makeTempSubdir } from "../../core/config.ts";
 import { PaidHttp, paidRequest } from "../../core/http.ts";
 import {
   defineAction,
@@ -605,7 +605,7 @@ export const videoAnalyzeAction = defineAction({
             catch: (e) => (e instanceof Error ? e : new Error(String(e))),
           });
           scratch = yield* Effect.tryPromise({
-            try: () => mkdtemp(join(tmpdir(), "dig-video-")),
+            try: () => makeTempSubdir("dig-video-"),
             catch: (e) => (e instanceof Error ? e : new Error(String(e))),
           });
 

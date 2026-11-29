@@ -3,6 +3,7 @@
 // `list`, `read`, `search`, `stats`, `version`.
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Console, Effect, Option } from "effect";
@@ -24,10 +25,10 @@ import {
   type JSONRPCMessage,
   type JSONRPCRequest,
 } from "@modelcontextprotocol/client";
-import { ConfigService, stateDirectory } from "../core/config.ts";
+import { ConfigService, stateDirectory, tempDirectory } from "../core/config.ts";
 import { costSummary } from "../core/cost.ts";
 import { errorMessage } from "../core/errors.ts";
-import { LibraryService, handleOf, projectFolder } from "../core/library.ts";
+import { LibraryService, createProjectMatcher, handleOf } from "../core/library.ts";
 import { bootDigRuntime } from "../core/runtime.ts";
 import { SearchService, type SearchMode } from "../core/search.ts";
 import { SETUP_PRESETS } from "../core/setup.ts";
@@ -384,6 +385,11 @@ const serveCmd = Command.make(
   },
   ({ port }) =>
     tryUser(async () => {
+      const tmpDir = tempDirectory(stateDirectory());
+      await mkdir(tmpDir, { recursive: true, mode: 0o700 });
+      process.env.TMPDIR = tmpDir;
+      process.env.TMP = tmpDir;
+      process.env.TEMP = tmpDir;
       let running: RunningService;
       try {
         running = await serve({
@@ -539,21 +545,31 @@ const listCmd = Command.make(
               return { cfg: yield* c.load(), data: yield* lib.listLibrary() };
             }),
           );
-          const items = data.items.filter(
-            (item) =>
-              (!proj || item.project === proj) &&
-              (!src ||
-                item.sources.includes(src) ||
-                item.calls.some((call) => call.source === src)) &&
-              (!needle ||
-                [item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
-                  .join("\n")
-                  .toLowerCase()
-                  .includes(needle)),
-          );
+          const matcher = proj ? await createProjectMatcher(proj) : null;
+          const items: Array<(typeof data.items)[number]> = [];
+          for (const item of data.items) {
+            if (matcher && !(await matcher.matchesProject(item.project))) continue;
+            if (
+              src &&
+              !item.sources.includes(src) &&
+              !item.calls.some((call) => call.source === src)
+            ) {
+              continue;
+            }
+            if (
+              needle &&
+              ![item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
+                .join("\n")
+                .toLowerCase()
+                .includes(needle)
+            ) {
+              continue;
+            }
+            items.push(item);
+          }
           const live = data.live.filter(
             (call) =>
-              (!proj || call.projectFolder === projectFolder(proj)) &&
+              (!matcher || matcher.matchesFolder(call.projectFolder)) &&
               (!src || call.source === src),
           );
           const page = items

@@ -30,7 +30,7 @@ export const X_API_DOCS_URL = "https://docs.x.com/x-api/introduction";
 export const KEY = "X_BEARER_TOKEN";
 export const TIMEOUT_MS = 60_000;
 export const OUTPUT_LIMIT = 60_000;
-export const MAX_ERROR_CHARS = 300;
+export const MAX_ERROR_CHARS = 500;
 export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const ARCHIVE_PACING = { intervalMs: 1_100 };
 export const ARCHIVE_START = "2006-03-21T00:00:00Z";
@@ -364,7 +364,10 @@ export function problemText(body: Json | null): string | null {
     .map((error) => str(error.message) ?? [str(error.title), str(error.detail)].filter(Boolean).join(": "))
     .filter(Boolean)
     .join("; ");
-  const text = problem || legacy || str(body.reason) || str(body.error);
+  const parts: string[] = [];
+  if (problem) parts.push(problem);
+  if (legacy && (!problem || !problem.includes(legacy))) parts.push(legacy);
+  const text = parts.join(" — ") || str(body.reason) || str(body.error);
   return text ? text.slice(0, MAX_ERROR_CHARS) : null;
 }
 

@@ -4,7 +4,7 @@ import { Context, Effect, Layer, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ConfigService } from "./config.ts";
 import { LibraryError } from "./errors.ts";
-import { LibraryService } from "./library.ts";
+import { createProjectMatcher, LibraryService } from "./library.ts";
 import { frontMatter } from "./markdown.ts";
 import type { SourcePlugin } from "./plugin.ts";
 import {
@@ -177,12 +177,16 @@ export function makeSearchLayer(
 
           // Support dig handle directly (`<folder>/<dig>`) or `(project, dig)`.
           let projectFilter: string | null = null;
+          let projectMatcher: Awaited<ReturnType<typeof createProjectMatcher>> | null = null;
           let digFilter: string | null = null;
           if (args.dig && args.dig.includes("/")) {
             const resolved = yield* librarySvc
               .resolveHandle(args.dig)
               .pipe(Effect.mapError((e) => new LibraryError({ message: e.message })));
-            projectFilter = resolved.project;
+            projectFilter = yield* Effect.tryPromise({
+              try: () => realpath(resolved.project),
+              catch: () => resolved.project,
+            }).pipe(Effect.catch(() => Effect.succeed(resolved.project)));
             digFilter = resolved.dig;
           } else {
             if (args.dig && !args.project) {
@@ -192,11 +196,11 @@ export function makeSearchLayer(
               if (!isAbsolute(args.project)) {
                 return yield* Effect.fail(new LibraryError({ message: "project must be an existing absolute directory" }));
               }
-              projectFilter = yield* Effect.tryPromise({
+              projectMatcher = yield* Effect.tryPromise({
                 try: async () => {
                   const st = await stat(args.project!);
                   if (!st.isDirectory()) throw new Error("not directory");
-                  return realpath(args.project!);
+                  return createProjectMatcher(args.project!);
                 },
                 catch: () => new LibraryError({ message: "project must be an existing absolute directory" }),
               });
@@ -335,16 +339,23 @@ export function makeSearchLayer(
             else for (const old of chain) old.superseded = true;
           }
 
-          let selected = docs.filter(
-            (d) =>
-              (args.include_superseded || !d.superseded) &&
-              (!projectFilter || d.project === projectFilter) &&
-              (!digFilter || d.dig === digFilter) &&
-              (!args.source || d.source === args.source) &&
-              (!args.after || (d.at !== null && Date.parse(d.at) >= Date.parse(args.after))) &&
-              (!args.before || (d.at !== null && Date.parse(d.at) < Date.parse(args.before))),
-          );
-
+          let selected: DiscoveredDoc[] = [];
+          for (const d of docs) {
+            if (!args.include_superseded && d.superseded) continue;
+            if (projectFilter && d.project !== projectFilter) continue;
+            if (projectMatcher) {
+              const matched = yield* Effect.tryPromise({
+                try: () => projectMatcher.matchesProject(d.project),
+                catch: () => false,
+              }).pipe(Effect.catch(() => Effect.succeed(false)));
+              if (!matched) continue;
+            }
+            if (digFilter && d.dig !== digFilter) continue;
+            if (args.source && d.source !== args.source) continue;
+            if (args.after && (d.at === null || Date.parse(d.at) < Date.parse(args.after))) continue;
+            if (args.before && (d.at === null || Date.parse(d.at) >= Date.parse(args.before))) continue;
+            selected.push(d);
+          }
           if (args.file) {
             const named = yield* librarySvc.readFile(args.file, 0, 1);
             if (!docs.some((d) => d.file === named.file)) {

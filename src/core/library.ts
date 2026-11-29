@@ -64,6 +64,140 @@ export function projectFolder(project: string): string {
   return `${slug(basename(root))}-${createHash("sha256").update(root).digest("hex").slice(0, 6)}`;
 }
 
+const MAX_GIT_FILE_BYTES = 4096;
+
+/**
+ * Resolves a linked Git worktree path back to its main repository checkout so digs started from
+ * ephemeral worktrees share one library project folder. Primary checkouts (`.git` directory),
+ * Git submodules (no `commondir`), bare-repo worktrees (common dir not named `.git`), and
+ * non-Git directories stay unchanged at `resolve(project)`.
+ */
+export async function canonicalProjectPath(project: string): Promise<string> {
+  if (!isAbsolute(project)) {
+    throw new LibraryError({ message: "project must be an explicit absolute project path" });
+  }
+  const resolved = resolve(project);
+  let real: string;
+  try {
+    real = await realpath(resolved);
+  } catch {
+    return resolved;
+  }
+
+  let dir = real;
+  for (;;) {
+    const dotGit = join(dir, ".git");
+    let st;
+    try {
+      st = await lstat(dotGit);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        const parent = dirname(dir);
+        if (parent === dir) return resolved;
+        dir = parent;
+        continue;
+      }
+      return resolved;
+    }
+
+    // Stop at the first `.git` boundary: primary checkouts (directory) and non-worktree `.git`
+    // files (e.g. submodules without `commondir`) never walk further upward.
+    if (!st.isFile() || st.size > MAX_GIT_FILE_BYTES) return resolved;
+    try {
+      const raw = await readFile(dotGit, "utf8");
+      const match = /^gitdir:\s*(.+)$/m.exec(raw);
+      if (!match?.[1]) return resolved;
+      const gitDir = resolve(dir, match[1].trim());
+      const commonRaw = await readFile(join(gitDir, "commondir"), "utf8");
+      const commonDir = resolve(gitDir, commonRaw.trim());
+      if (basename(commonDir) !== ".git") return resolved;
+      const mainRoot = dirname(commonDir);
+      if (!(await stat(mainRoot)).isDirectory()) return resolved;
+
+      const sub = relative(dir, real);
+      let target = mainRoot;
+      if (sub && sub !== "." && !sub.startsWith("..") && !isAbsolute(sub)) {
+        const candidateSub = join(mainRoot, sub);
+        try {
+          if ((await stat(candidateSub)).isDirectory()) target = candidateSub;
+        } catch {
+          // Subdirectory absent in main checkout; fall back to main worktree root.
+        }
+      }
+
+      // Preserve any OS-level symlink prefix (such as `/var` -> `/private/var` on macOS)
+      // when `resolved` itself used that prefix, so main and worktree paths match identically.
+      if (real !== resolved && real.endsWith(resolved)) {
+        const prefix = real.slice(0, real.length - resolved.length);
+        if (prefix && target.startsWith(prefix)) {
+          const unprefixed = target.slice(prefix.length);
+          try {
+            if ((await realpath(unprefixed)) === (await realpath(target))) {
+              return unprefixed;
+            }
+          } catch {
+            // Keep `target` as resolved from `commondir`.
+          }
+        }
+      }
+      return target;
+    } catch {
+      return resolved;
+    }
+  }
+}
+
+/**
+ * Stable comparison identity for project filtering (`library_list`, `library_search`, `dig list`):
+ * canonicalizes linked Git worktrees and resolves symlinks so queries from any worktree match
+ * both new canonical digs and historical digs recorded under an existing worktree path.
+ */
+export async function projectIdentity(project: string): Promise<string> {
+  const canonical = await canonicalProjectPath(project);
+  try {
+    return await realpath(canonical);
+  } catch {
+    return canonical;
+  }
+}
+
+/**
+ * Memoized project matcher for a single query. Matches exact resolved paths as well as any path
+ * sharing the same canonical Git worktree identity.
+ */
+export async function createProjectMatcher(project: string): Promise<{
+  readonly canonical: string;
+  readonly identity: string;
+  readonly matchesProject: (candidate: string | null | undefined) => Promise<boolean>;
+  readonly matchesFolder: (folder: string) => boolean;
+}> {
+  const resolved = resolve(project);
+  const canonical = await canonicalProjectPath(resolved);
+  const identity = await projectIdentity(canonical);
+  const folders = new Set([projectFolder(resolved), projectFolder(canonical)]);
+  const cache = new Map<string, Promise<string>>();
+  const idOf = (p: string): Promise<string> => {
+    let hit = cache.get(p);
+    if (!hit) {
+      hit = projectIdentity(p);
+      cache.set(p, hit);
+    }
+    return hit;
+  };
+  return {
+    canonical,
+    identity,
+    matchesProject: async (candidate) => {
+      if (!candidate || !isAbsolute(candidate)) return false;
+      const candResolved = resolve(candidate);
+      if (candResolved === resolved || candResolved === canonical) return true;
+      return (await idOf(candResolved)) === identity;
+    },
+    matchesFolder: (folder) => folders.has(folder),
+  };
+}
+
 export const handleOf = (project: string, dig: string): string => `${projectFolder(project)}/${dig}`;
 export const libraryUri = (file: string): string => `dig://library/${encodeURIComponent(file)}`;
 
@@ -991,13 +1125,55 @@ export function makeLibraryLayer(
               if (!(await stat(await realpath(project))).isDirectory()) {
                 throw new LibraryError({ message: "project must be an existing directory" });
               }
+              const canonicalProject = await canonicalProjectPath(project);
               const cleanRefreshes = refreshes?.includes("/") ? refreshes.split("/").at(-1) : refreshes;
-              if (cleanRefreshes) await assertDigRaw(c, project, cleanRefreshes);
+              if (cleanRefreshes) {
+                let verified = false;
+                try {
+                  await assertDigRaw(c, canonicalProject, cleanRefreshes);
+                  verified = true;
+                } catch {
+                  if (canonicalProject !== resolve(project)) {
+                    try {
+                      await assertDigRaw(c, project, cleanRefreshes);
+                      verified = true;
+                    } catch {
+                      // Check explicit handle below.
+                    }
+                  }
+                  if (!verified && refreshes?.includes("/")) {
+                    const parts = refreshes.split("/");
+                    if (parts.length === 2 && validToken(parts[0]) && validToken(parts[1])) {
+                      try {
+                        const [refFolder, refDig] = parts;
+                        const digMdPath = await contained(
+                          c.library,
+                          join(c.library, refFolder, "digs", refDig, "dig.md"),
+                        );
+                        const refMeta = frontMatter(await readFile(digMdPath, "utf8")).meta;
+                        const refProj = typeof refMeta.project === "string" ? refMeta.project : "";
+                        if (
+                          refProj &&
+                          isAbsolute(refProj) &&
+                          projectFolder(refProj) === refFolder &&
+                          (await projectIdentity(refProj)) === (await projectIdentity(canonicalProject))
+                        ) {
+                          await assertDigRaw(c, refProj, refDig);
+                          verified = true;
+                        }
+                      } catch {
+                        // Fall through to canonical assertion error below.
+                      }
+                    }
+                  }
+                }
+                if (!verified) await assertDigRaw(c, canonicalProject, cleanRefreshes);
+              }
 
               const at = new Date().toISOString();
               const baseSlug = slug(cleanQuestion).replace(/-+$/, "") || "research";
               const base = `${at.slice(0, 10)}-${at.slice(11, 16).replace(":", "")}-${baseSlug}`;
-              const folder = projectFolder(project);
+              const folder = projectFolder(canonicalProject);
               const digsRoot = await ensureDirectory(c.library, [folder, "digs"]);
 
               for (let n = 1; n < 1000; n++) {
@@ -1013,7 +1189,7 @@ export function makeLibraryLayer(
                   "---",
                   `dig: ${quote(dig)}`,
                   `question: ${quote(cleanQuestion)}`,
-                  `project: ${quote(resolve(project))}`,
+                  `project: ${quote(resolve(canonicalProject))}`,
                   `mode: ${mode}`,
                   `started_at: ${quote(at)}`,
                   `session: ${quote(dig)}`,
@@ -1024,7 +1200,7 @@ export function makeLibraryLayer(
                   "",
                 ].join("\n");
                 await writeFile(join(path, "dig.md"), digMd, { flag: "wx" });
-                return { dig, handle: `${folder}/${dig}`, project: resolve(project), path };
+                return { dig, handle: `${folder}/${dig}`, project: resolve(canonicalProject), path };
               }
               throw new LibraryError({ message: "Cannot allocate a unique dig id" });
             },

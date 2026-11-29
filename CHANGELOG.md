@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.0.4 — 2026-11-29
+
+- **Durable daemon `TMPDIR` (`<state>/tmp`).** Detached `dig serve` processes now create and use a private `<state>/tmp` (`0700`) directory for `TMPDIR`/`TMP`/`TEMP` instead of inheriting a launching host's ephemeral per-run temp directory (which caused `ENOENT` in `mkdtemp` for YouTube transcripts once the host cleaned up its run folder). `youtube`, `video`, and the Papers bridge also fall back to `<state>/tmp` automatically if `os.tmpdir()` is missing on disk.
+- **Linked Git worktree grouping.** `dig_start` now resolves linked Git worktrees back to their main checkout path so digs from ephemeral worktrees share one project folder in the library (while leaving submodules, bare-repo worktrees, and non-Git directories unchanged). `library_list`, `library_search`, and `dig list` match by canonical worktree identity so historical digs saved under existing worktree paths stay discoverable and refreshable without altering existing dig handles or files on disk.
+- **Clearer X API errors and upfront 7-day validation.** `problemText` now preserves X API v2 `errors[].message` details alongside RFC-7807 `title`/`detail` instead of dropping them, and `x_search_posts` / `x_count_posts` validate `start_time` against X's 7-day recent-search window upfront (with an `archive: true` hint) before sending a request.
+- **Clean `SIGHUP` daemon exit & stricter race-test cleanup.** `dig serve` now handles `SIGHUP` alongside `SIGTERM`/`SIGINT` so shutdowns are logged cleanly, and the multi-bridge start-race test drains late losing starts before verifying zero stray processes.
+
 ## 2.0.3 — 2026-11-25
 
 - **Fewer cards in the conversation.** A host that renders Dig's inline card now shows it only for `research_save`, `dig_finish`, `keys` and `open_library`. Source calls and `job` show no card; their text is unchanged, and every call of a dig is still in the web app (`open_library`).

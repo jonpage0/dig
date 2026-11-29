@@ -1755,6 +1755,13 @@ describe("Dig 2.0 Service Layer (Effect 4.1.5)", () => {
     } finally {
       await Promise.all(clients.map((client) => client.close().catch(() => {})));
       await stopServiceIn(tmp);
+      // Guard against a slow losing `dig serve` binding after the winner exited on busy hosts.
+      for (let i = 0; i < 10; i++) {
+        const late = await health(port);
+        if (!late) break;
+        await stopServiceIn(tmp);
+        await new Promise((r) => setTimeout(r, 100));
+      }
       await releaseState(tmp);
     }
   });
@@ -1810,5 +1817,53 @@ describe("Dig 2.0 Service Layer (Effect 4.1.5)", () => {
     assert.ok(errorMessage(new Error("")).length > 0);
     assert.ok(errorMessage(undefined).length > 0);
     assert.notEqual(errorMessage(new Error("")), "An error occurred");
+  });
+
+  it("detached daemon uses durable <state>/tmp rather than inheriting an ephemeral host TMPDIR, and logs clean exit on SIGHUP", async () => {
+    const tmp = await serviceState("dig-svc-tmpdir-");
+    const ephemeralHostTmp = await mkdtemp(join(tmpdir(), "dig-host-ephemeral-"));
+    const port = await freePort();
+    const client = new Client({ name: "dig-tmpdir-check", version: "1.0.0" }, { capabilities: {} });
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [DIST_DIG, "mcp"],
+          env: {
+            ...process.env,
+            TMPDIR: ephemeralHostTmp,
+            TMP: ephemeralHostTmp,
+            TEMP: ephemeralHostTmp,
+            DIG_STATE_DIR: tmp,
+            DIG_PORT: String(port),
+            DIG_IDLE_EXIT_MS: "600000",
+          },
+          stderr: "pipe",
+        }),
+      );
+      assert.ok((await client.listTools()).tools.some((t) => t.name === "dig_start"));
+      const running = await health(port);
+      assert.ok(running, "daemon is running");
+      assert.equal((await stat(join(tmp, "tmp"))).isDirectory(), true, "durable <state>/tmp was created");
+
+      // Simulate the launching host deleting its per-run TMPDIR while the daemon stays alive.
+      await rm(ephemeralHostTmp, { recursive: true, force: true });
+      assert.ok((await client.listTools()).tools.some((t) => t.name === "dig_start"));
+
+      // SIGHUP shuts down cleanly and writes an exiting line instead of dying silently.
+      await client.close();
+      process.kill(running.pid, "SIGHUP");
+      for (let i = 0; i < 100 && processAlive(running.pid); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.equal(processAlive(running.pid), false, "daemon exited on SIGHUP");
+      const log = await readFile(join(tmp, "service.log"), "utf8");
+      assert.match(log, new RegExp(`dig: service ${running.pid} exiting \\(SIGHUP\\)`));
+    } finally {
+      await client.close().catch(() => {});
+      await rm(ephemeralHostTmp, { recursive: true, force: true }).catch(() => {});
+      await stopServiceIn(tmp);
+      await releaseState(tmp);
+    }
   });
 });

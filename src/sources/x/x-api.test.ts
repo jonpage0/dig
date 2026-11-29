@@ -6,6 +6,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { FreeHttp, makeFreeClient, makePaidClient, PaidHttp } from "../../core/http.ts";
 import { decodeActionArgs, executeAction, type ActionContext, type AnyActionDefinition } from "../../core/plugin.ts";
+import { problemText } from "./api-client.ts";
 import xDefault, {
   ACCOUNT_READS,
   ARCHIVE_PACING,
@@ -447,5 +448,55 @@ describe("x SourcePlugin & X API actions", () => {
     assert.equal(calls.length, 1);
     assert.equal(res.status, "failed");
     assert.equal(res.details?.cost, null);
+  });
+
+  it("problemText keeps X API errors[].message alongside RFC-7807 title/detail, and recent search/count reject >7d start_time upfront", async () => {
+    const sample400 = {
+      title: "Invalid Request",
+      detail: "One or more parameters to your request was invalid.",
+      errors: [
+        {
+          message: "Invalid 'start_time':'2026-11-10T00:00Z'. 'start_time' must be on or after 2026-11-18T17:45Z",
+          parameters: { start_time: ["2026-11-10T00:00Z"] },
+        },
+      ],
+    };
+    const formatted = problemText(sample400);
+    assert.ok(formatted, "problemText must return a string");
+    assert.match(formatted, /Invalid Request/);
+    assert.match(formatted, /Invalid 'start_time'/);
+
+    const { calls, layer } = makeLayers(() => json(sample400, 400));
+    const oldSearch = await Effect.runPromise(
+      executeAction(
+        xSearchPostsAction,
+        { query: "test", start_time: "2020-01-01T00:00:00Z" },
+        makeCtx(),
+      ).pipe(Effect.provide(layer)),
+    );
+    assert.equal(oldSearch.status, "failed");
+    assert.match(oldSearch.text, /7 days/);
+    assert.match(oldSearch.text, /archive: true/);
+    assert.equal(calls.length, 0, "must fail upfront without hitting X API");
+
+    const oldCount = await Effect.runPromise(
+      executeAction(
+        xCountPostsAction,
+        { query: "test", start_time: "2020-01-01T00:00:00Z" },
+        makeCtx(),
+      ).pipe(Effect.provide(layer)),
+    );
+    assert.equal(oldCount.status, "failed");
+    assert.match(oldCount.text, /7 days/);
+    assert.match(oldCount.text, /archive: true/);
+    assert.equal(calls.length, 0, "must fail upfront without hitting X API");
+
+    // When X itself returns a 400 (e.g. bad operator), the detailed errors[].message reaches the caller.
+    const apiErr = await Effect.runPromise(
+      executeAction(xSearchPostsAction, { query: "bad:operator" }, makeCtx()).pipe(Effect.provide(layer)),
+    );
+    assert.equal(apiErr.status, "failed");
+    assert.equal(calls.length, 1);
+    assert.match(apiErr.text, /Invalid 'start_time'/);
   });
 });

@@ -12,7 +12,7 @@ import {
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Schema } from "effect";
-import { stateDirectory } from "../../core/config.ts";
+import { stateDirectory, writableTempBaseSync } from "../../core/config.ts";
 import type { CostAmount, ReceiptCost } from "../../core/cost.ts";
 import type { KeepRaw, RetainedResponse } from "../../core/http.ts";
 import {
@@ -354,6 +354,12 @@ export function callPaperBridge(
     if (v === undefined) continue;
     if (BRIDGE_ENV_ALLOW.has(k) || k.startsWith("PAPER_SEARCH_MCP_")) {
       childEnv[k] = v;
+    }
+  }
+  const safeTmp = writableTempBaseSync();
+  for (const key of ["TMPDIR", "TMP", "TEMP"] as const) {
+    if (!childEnv[key] || !existsSync(childEnv[key])) {
+      childEnv[key] = safeTmp;
     }
   }
   childEnv.PAPER_SEARCH_MCP_ENV_FILE = paperSearchEnvFile();

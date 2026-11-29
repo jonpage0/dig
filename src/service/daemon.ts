@@ -17,6 +17,7 @@ import {
   configPath as configPathOf,
   keysPath as keysPathOf,
   stateDirectory,
+  tempDirectory,
 } from "../core/config.ts";
 import { bootDigRuntime, type DigManagedRuntime } from "../core/runtime.ts";
 import { ExecutionService } from "../core/workflow.ts";
@@ -243,6 +244,8 @@ export async function ensureService(
   }
 
   if (!running) {
+    const tmpDir = tempDirectory(state);
+    await mkdir(tmpDir, { recursive: true, mode: 0o700 });
     const log = openSync(join(state, "service.log"), "a");
     const child = spawn(command.execPath, [...command.args, "serve"], {
       detached: true,
@@ -250,6 +253,9 @@ export async function ensureService(
       env: {
         ...process.env,
         PATH: servicePath(process.env.PATH),
+        TMPDIR: tmpDir,
+        TMP: tmpDir,
+        TEMP: tmpDir,
         DIG_PORT: String(port),
         DIG_STATE_DIR: state,
       },
@@ -521,10 +527,12 @@ export async function serve(options: ServeOptions = {}): Promise<RunningService>
 
   const onSigTerm = () => void shutdown("SIGTERM");
   const onSigInt = () => void shutdown("SIGINT");
+  const onSigHup = () => void shutdown("SIGHUP");
   const handleSignals = options.handleSignals !== false;
   if (handleSignals) {
     process.once("SIGTERM", onSigTerm);
     process.once("SIGINT", onSigInt);
+    process.once("SIGHUP", onSigHup);
   }
 
   async function shutdown(reason = "stopped") {
@@ -537,6 +545,7 @@ export async function serve(options: ServeOptions = {}): Promise<RunningService>
     if (handleSignals) {
       process.off("SIGTERM", onSigTerm);
       process.off("SIGINT", onSigInt);
+      process.off("SIGHUP", onSigHup);
     }
 
     // Dispose the runtime BEFORE closing the listening port so in-flight jobs settle cleanly via

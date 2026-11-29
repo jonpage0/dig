@@ -40,9 +40,9 @@ import {
   LibraryService,
   NO_DIG,
   TOPIC_VOLATILITIES,
+  createProjectMatcher,
   handleOf,
   libraryUri,
-  projectFolder,
 } from "../core/library.ts";
 import { isUnpaidCall, type SourcePlugin, type ToolProgress } from "../core/plugin.ts";
 import { ProgressHub, type LiveProgress } from "../core/progress.ts";
@@ -1533,22 +1533,31 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
           }),
         );
         const needle = query?.toLowerCase();
-        const resolvedProject = project ? resolve(project) : undefined;
-        const items = listing.items.filter(
-          (item) =>
-            (!resolvedProject || item.project === resolvedProject) &&
-            (!source ||
-              item.sources.includes(source) ||
-              item.calls.some((call) => call.source === source)) &&
-            (!needle ||
-              [item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
-                .join("\n")
-                .toLowerCase()
-                .includes(needle)),
-        );
+        const matcher = project ? await createProjectMatcher(project) : null;
+        const items: Array<(typeof listing.items)[number]> = [];
+        for (const item of listing.items) {
+          if (matcher && !(await matcher.matchesProject(item.project))) continue;
+          if (
+            source &&
+            !item.sources.includes(source) &&
+            !item.calls.some((call) => call.source === source)
+          ) {
+            continue;
+          }
+          if (
+            needle &&
+            ![item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
+              .join("\n")
+              .toLowerCase()
+              .includes(needle)
+          ) {
+            continue;
+          }
+          items.push(item);
+        }
         const live = listing.live.filter(
           (call) =>
-            (!resolvedProject || call.projectFolder === projectFolder(resolvedProject)) &&
+            (!matcher || matcher.matchesFolder(call.projectFolder)) &&
             (!source || call.source === source),
         );
         const page = items
