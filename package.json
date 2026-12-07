@@ -1,6 +1,6 @@
 {
   "name": "dig",
-  "version": "2.0.4",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -27,7 +27,9 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@tanstack/react-router": "1.170.45",
     "clsx": "2.1.1",
+    "csv-parse": "6.1.0",
     "effect": "4.1.5",
+    "htmlparser2": "10.1.0",
     "marked": "18.0.7",
     "onnxruntime-node": "1.30.0",
     "react": "19.3.1",

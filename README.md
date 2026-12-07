@@ -93,9 +93,9 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**27 sources and 2 shared tools · 38 methods · 86 actions · 41 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 41 methods · 96 actions · 44 tools the model sees, with every source on**
 
-Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 29 source/tool entries and 12 core Dig tools (including `open_library` and `method`).
+Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 12 core Dig tools (including `open_library` and `method`).
 
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Source | What you get |
 | :---: | --- | --- |
@@ -105,6 +105,9 @@ Each source and each shared tool is one tool, named after it (`hackernews`, `x`,
 | <img src="docs/logos/github.svg" width="22" height="22" alt=""> | **GitHub** | Repositories, their activity and source code |
 |  | **DeepWiki** | Questions about a public codebase |
 | <img src="docs/logos/ycombinator.svg" width="22" height="22" alt=""> | **Hacker&nbsp;News** | Developer stories and discussion |
+|  | **Florida Health Finder** | Facility-level inpatient and outpatient activity and published volumes for five procedures by physician |
+|  | **Florida practitioner records** | State licenses, public complaint and disciplinary flags, and NPI cross-checks |
+|  | **Florida health insurance** | OIR filings, forms, document indexes and dated Florida Blue individual-market SBCs; optional PDF page text via Poppler |
 |  | **Papers** | Semantic Scholar, OpenAlex and 18 more indexes; full text, PDFs and section extraction |
 | <img src="docs/logos/youtube.svg" width="22" height="22" alt=""> | **YouTube** | Video discovery, saved transcripts, comments and optional Gemini video understanding |
 | <img src="docs/logos/x.svg" width="22" height="22" alt=""> | **X** | Exact posts, threads, accounts, who follows whom, web-indexed search and the pictures in posts; Grok for search by meaning, images and video |

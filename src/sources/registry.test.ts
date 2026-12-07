@@ -4,9 +4,9 @@ import { schemaToMcpJson } from "../core/plugin.ts";
 import { ACCOUNTS, ALL_SOURCE_IDS, CATALOG_META, SOURCE_GROUPS, SOURCES, actionByName, sourceById } from "./index.ts";
 
 describe("Dig 2.0 Source Registry (src/sources/index.ts)", () => {
-  it("registers all 29 sources/tools with unique IDs and zero perplexity", () => {
-    assert.equal(SOURCES.length, 29);
-    assert.equal(new Set(ALL_SOURCE_IDS).size, 29);
+  it("registers all 32 sources/tools with unique IDs and zero perplexity", () => {
+    assert.equal(SOURCES.length, 32);
+    assert.equal(new Set(ALL_SOURCE_IDS).size, 32);
     assert.equal(sourceById("perplexity"), undefined);
     assert.equal(ACCOUNTS.find((a) => a.id === "perplexity"), undefined);
   });

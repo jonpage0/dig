@@ -5,11 +5,11 @@
 ## Layout
 
 - `src/core/`: the Effect 4.1.5 foundation (`errors.ts`, `cost.ts`, `secrets.ts`, `ssrf.ts`, `http.ts` [`PaidHttp`/`FreeHttp`], `plugin.ts`, `progress.ts`, `db.ts` [`node:sqlite` WAL/FTS5], `config.ts`, `markdown.ts`, `library.ts`, `search-onnx.ts`, `search.ts`, `workflow.ts` [`ExecutionService` + `paid_call_ledger`], `setup.ts`, `runtime.ts`, `api-types.ts`).
-- `src/sources/`: 29 co-located `SourcePlugin` directories (`src/sources/<id>/` owning metadata, Effect schemas, actions, billing, and tests), `src/sources/shared/` helpers, and the single catalog registry `src/sources/index.ts`.
+- `src/sources/`: 32 co-located `SourcePlugin` directories (`src/sources/<id>/` owning metadata, Effect schemas, actions, billing, and tests), `src/sources/shared/` helpers, and the single catalog registry `src/sources/index.ts`.
 - `src/service/`: the daemon, MCP server, HTTP/SSE API, and Effect CLI (`cli.ts`, `daemon.ts`, `http-api.ts`, `mcp.ts`, `surface.ts`, `methods.ts`, `setup-tui.ts`).
 - `src/frontend/` and `src/ui/`: the localhost React 19 Web SPA (`@effect/atom-react`, TanStack Router, Tailwind CSS v4, live SSE, `/setup` wizard) and the strict-TS formatting/evidence helpers they share.
 - `src/version.ts`, `src/status.ts`, `src/glyphs.ts`: shared version, status words, and Lucide glyph definitions (`allowJs: false` across all of `src/`).
-- `skills/`: the 38 methods, one folder each, written for any host.
+- `skills/`: the 41 methods, one folder each, written for any host.
 - `bridges/papers/`: the Papers bridge's setup and its maintained patches.
 - `assets/`: the logos the host wrappers carry.
 - `optional/dig-routing/`: an instruction-only companion that routes a question to the computer where Dig runs; `.agents/plugins/marketplace.json` lists it.

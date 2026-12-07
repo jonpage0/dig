@@ -296,7 +296,7 @@ export function executeKeptRequest(
     if (options.rawBody !== undefined) {
       req =
         typeof options.rawBody === "string"
-          ? HttpClientRequest.bodyText(req, options.rawBody)
+          ? HttpClientRequest.bodyText(req, options.rawBody, options.headers?.["content-type"])
           : HttpClientRequest.bodyUint8Array(req, options.rawBody);
     } else if (options.body !== undefined) {
       req = HttpClientRequest.bodyJsonUnsafe(req, options.body);

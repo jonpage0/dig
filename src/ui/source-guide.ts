@@ -234,6 +234,9 @@ export const SOURCE_GUIDES: Record<string, SourceGuideEntry> = {
     example:
       "Use Dig and SEC EDGAR to inspect [company]’s latest 10-K and 10-Q filings and report its recent Revenues, NetIncomeLoss and Assets.",
   },
+  "fl-ahca": { tasks: ["Compare Florida facility activity by procedure or look up published physician counts."], example: "Find Florida hospitals reporting a given inpatient procedure and year." },
+  "fl-mqa": { tasks: ["Find Florida licenses, state disciplinary flags and national provider identifiers."], example: "Verify a Florida clinician’s license and cross-check the NPI." },
+  "fl-insurance": { tasks: ["Search Florida health filings and retrieve issuer benefit-document links."], example: "Find the Florida filing and dated benefit summary for an individual-market plan." },
   bluesky: {
     tasks: [
       "Search public Bluesky posts by keyword, sort order, author, date window and language.",

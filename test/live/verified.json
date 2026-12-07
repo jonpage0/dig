@@ -63,6 +63,46 @@
     "at": "2026-11-12",
     "version": "0.13.0"
   },
+  "fl_ahca_choices": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_ahca_facilities": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_ahca_physicians": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_insurance_filing": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_insurance_sbc": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_insurance_sbc_read": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_insurance_search": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_mqa_npi": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_mqa_search": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
+  "fl_mqa_verify": {
+    "at": "2026-12-07",
+    "version": "2.1.0"
+  },
   "github_inspect": {
     "at": "2026-11-12",
     "version": "1.0.0"

@@ -97,6 +97,7 @@ export type SourceGroupId =
   | "papers"
   | "video"
   | "social"
+  | "health"
   | "markets"
   | "tools";
 

@@ -104,6 +104,7 @@ const GROUP_LABELS: Readonly<Record<string, string>> = {
   papers: "Papers",
   video: "Video",
   social: "Social",
+  health: "Health care",
   markets: "Markets and commerce",
   tools: "Shared tools",
 };

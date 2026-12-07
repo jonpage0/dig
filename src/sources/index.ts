@@ -1,5 +1,8 @@
 import { catalogMetaFromPlugins, type CatalogMeta } from "../core/config.ts";
 import type { AnyActionDefinition, ProviderAccount, SourceGroupId, SourcePlugin } from "../core/plugin.ts";
+import { ahcaSource } from "./fl-ahca/index.ts";
+import { mqaSource } from "./fl-mqa/index.ts";
+import { insuranceSource } from "./fl-insurance/index.ts";
 import { blueskySource } from "./bluesky/index.ts";
 import { chinaSocialSource } from "./china-social/index.ts";
 import { commerceSource } from "./commerce/index.ts";
@@ -65,6 +68,9 @@ export const SOURCES: readonly SourcePlugin[] = [
   firecrawlSource,
   secSource,
   blueskySource,
+  ahcaSource,
+  mqaSource,
+  insuranceSource,
 ] as const;
 
 export const SOURCE_GROUPS: readonly {
@@ -107,6 +113,7 @@ export const SOURCE_GROUPS: readonly {
       "dataforseo",
     ],
   },
+  { id: "health", label: "Health care", sources: ["fl-ahca", "fl-mqa", "fl-insurance"] },
   { id: "tools", label: "Shared tools", sources: ["video", "evidence"] },
 ] as const;
 

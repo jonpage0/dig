@@ -65,6 +65,9 @@ const SOURCE_GLYPHS: Record<string, GlyphName> = {
   firecrawl: "globe",
   sec: "briefcase-business",
   bluesky: "messages-square",
+  "fl-ahca": "chart-no-axes-combined",
+  "fl-mqa": "list-tree",
+  "fl-insurance": "briefcase-business",
 };
 
 const METHOD_GLYPHS: Record<string, GlyphName> = {

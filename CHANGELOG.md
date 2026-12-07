@@ -2,6 +2,10 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.1.0 — 2026-12-06
+
+- Added three free Florida sources for hospital and surgical procedure volumes, practitioner licenses and national identifiers, and health insurance filings and benefit documents.
+
 ## 2.0.4 — 2026-11-29
 
 - **Durable daemon `TMPDIR` (`<state>/tmp`).** Detached `dig serve` processes now create and use a private `<state>/tmp` (`0700`) directory for `TMPDIR`/`TMP`/`TEMP` instead of inheriting a launching host's ephemeral per-run temp directory (which caused `ENOENT` in `mkdtemp` for YouTube transcripts once the host cleaned up its run folder). `youtube`, `video`, and the Papers bridge also fall back to `<state>/tmp` automatically if `os.tmpdir()` is missing on disk.

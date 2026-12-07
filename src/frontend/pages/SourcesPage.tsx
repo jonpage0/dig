@@ -39,6 +39,7 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   papers: "Search scholarly papers, citations, and open full text.",
   video: "Inspect YouTube transcripts, comments, and video intervals.",
   social: "Read public social posts, threads, and firsthand discussions.",
+  health: "Find Florida facilities, clinician credentials and insurance documents.",
   markets: "Explore prediction markets, SEC filings, products, ads, and search visibility.",
   tools: "Optional analysis helpers for media and evidence already in hand.",
 };
