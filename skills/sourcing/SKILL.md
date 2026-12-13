@@ -9,12 +9,18 @@ Run this in the initiating conversation. Follow the `dig` method for the researc
 
 Search the saved library by ID, exact model and brand aliases. Read relevant reports and originals before paying again. Open one `dig_start` with the absolute project directory and the question, or reuse the assigned handle. Check `source_info` for enabled routes, credentials, costs and alternatives. Read `method` for each source before using it. Pass the same handle to every source call and save. Choose only the checks that can change the answer.
 
+## Decide what has to match
+
+- Start with the buyer's use, required properties, dealbreakers and acceptable trade-offs. Keep preferences separate. For a US consumer assume one unit unless told otherwise. State any sample ZIP or assumption that changes the result.
+- Look for properties a photo hides. Check the reference's specifications, care instructions and selected options. Before suggesting a substitute, explain any meaningful difference in how it will work, age or be repaired. If an unstated preference would change the winner, ask one focused question or give conditional picks. Keep working without turning that preference into a requirement.
+- Search for the distinguishing property alongside the model and appearance. Pass the same requirements and uncertainties to any source workers. When the buyer clarifies, recheck the original evidence and re-rank the shortlist, including earlier recommendations.
+
 ## Identify the exact offer
 
-- Set quantity, destination, must-have features and acceptable substitutions. For a US consumer assume one unless told otherwise. State any sample ZIP, account eligibility or missing constraint that changes the comparison.
 - Keep the original clues. Record the selected child ASIN, variation or SKU, finish, pack, attachments, seller, condition, visible price, date and promotion requirements. A screenshot's search bar or struck-through price can mislead.
 - Use `commerce_resolve` on a clean marketplace link. A store redirect identifies a shop only. Recover a candidate from the distinctive title, option spelling, picture and seller. State which identifiers remain inferred. For details and fallback routes see [listing routes](references/listings.md).
-- Inspect the selected variant photo even when the cover looks wrong. Record two or three distinguishing measurements, interfaces or parts that would disprove a match. Confirm package contents and regional version. Keep incompatible lookalikes as separate alternatives.
+- Inspect the selected variant photo even when the cover looks wrong. Check fit, interfaces, package contents and regional version. Use measured clearance or a dimensioned drawing for fit. Labels like “high arc” vary across sellers. Shared dimensions establish neither material nor manufacturing process.
+- Check each consequential component separately. Distinguish base material and construction, surface treatment, texture and color. A solid brass body can have a coated finish. A matching sprayer can have a plastic button. See [how to verify material claims](references/listings.md).
 
 ## Trace the maker
 
@@ -33,7 +39,9 @@ Look for a better version by the buyer's actual constraint, such as a serviceabl
 
 ## Return a decision
 
-Compare the required whole order, including shipping, tax and import costs, using [delivered cost](references/cost.md). Show separate answers for the **cheapest supported match**, **easiest purchase** and **better alternative**. A missing winner is valid. Give a break-even amount when a shipping quote is missing. Separate the retail price gap from profit or markup.
+Before ranking by price or convenience, check each must-have and exclusion against evidence for that exact option. Treat each requirement as **supported**, **unresolved** or **contradicted**. Cite decisive evidence and distinguish seller claims from independent verification. Rank only qualifying matches. Keep unresolved leads separate and name the missing evidence. Show a near miss only if the trade-off is useful. If none qualify, say so.
+
+Compare the required whole order using [delivered cost](references/cost.md). Separate the **cheapest supported match**, **easiest purchase** and **better alternative**. Give a break-even amount when a shipping quote is missing. Separate the retail price gap from profit or markup.
 
 Lead with the practical choice and the remaining blocker. Link the selected offers, supplier records, owner evidence and primary documents. Include a compact comparison, material contradictions and one verification step that could change the decision. Draft a seller question only when useful. Never send it.
 

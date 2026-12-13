@@ -143,7 +143,7 @@ Ask for a method by name (“use Dig's x-judge method”) or let the assistant c
 
 For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
 
-For cross-market research, try “Use Dig’s sourcing skill on this listing. Who makes this version? What do Chinese owners say? Compare the cost of one delivered to the US, the easiest purchase and a better alternative.” The [sourcing skill](skills/sourcing/SKILL.md) follows specific variants, checks manufacturer claims and shows what is missing from a delivered price. Alibaba.com and eBay page coverage depends on document retrieval. See [marketplace research](docs/sources.md#marketplace-research).
+For cross-market research, try “Use Dig’s sourcing skill on this listing. Who makes this version? What do Chinese owners say? Compare the cost of one delivered to the US, the easiest purchase and a better alternative.” The [sourcing skill](skills/sourcing/SKILL.md) checks your requirements against specific variants and components before comparing prices. It flags lookalikes, missing evidence and trade-offs. Alibaba.com and eBay page coverage depends on document retrieval. See [marketplace research](docs/sources.md#marketplace-research).
 
 For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 

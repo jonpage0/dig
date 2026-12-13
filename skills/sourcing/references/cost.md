@@ -4,6 +4,8 @@ Use one destination, quantity, configuration and comparison date. Keep native cu
 
 ## Price the route
 
+Compare like-for-like offers that meet the requirements. If a cheaper option changes a required property or lacks evidence for it, label the difference before quoting that price. Exclude it from any claim of savings on an equivalent product.
+
 - Start at the price for the **selected** SKU at the quantity actually ordered. Check pack size, minimum quantity, order increments and whether a displayed sample or bulk price applies. An offer of 20 units minimum means paying for all 20 even when the buyer needs one.
 - Add domestic freight, forwarding or consolidation, international shipping, insurance, duty, import processing, sales tax, payment charges and currency spread once. Note which legs are included in a carrier or delivered-duty-paid quote. Do not stack welcome offers, conditional coupons or rebates. Treat an advertised shipping subsidy as conditional until eligibility is known.
 - For forwarding, obtain packed dimensions and weight for the variant and confirm units. Zero dimensions can be missing data. Apply the carrier's volumetric divisor, rounding, minimums, restrictions and surcharges. Compare a direct marketplace route against forwarding. `commerce_1688_shipping` estimates the Chinese leg for an item and province only. A default destination, null total or unclear units cannot establish even that cost.

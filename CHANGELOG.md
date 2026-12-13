@@ -2,6 +2,11 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.5.1 — 2026-12-13
+
+- Sourcing now checks buyer requirements for each variant and component before ranking offers. It distinguishes construction, coating, texture and color, flags missing evidence and revisits earlier picks when a requirement changes.
+- Added Chinese search terms for surface treatments and an example of how to ask about the materials in individual parts.
+
 ## 2.5.0 — 2026-12-13
 
 - Added the sourcing skill for tracing a listing to possible suppliers, checking Chinese owner reports and comparing the cost and difficulty of buying a specific variant. It uses the existing research sources and report format.

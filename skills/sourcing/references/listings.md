@@ -13,6 +13,18 @@ Use `method({name:"commerce"})` for commerce calls. Omit tracking or referral pa
 
 Dig's eBay and international Alibaba.com routes use public documents. They provide no direct inventory or personalized checkout access. Inspect extraction status, cache age and identity before citing. A search result is a discovery lead. When extraction fails, try the exact item number in an approved public search or use a supplied screenshot, model or title. Name the coverage gap. Keep outside evidence distinct from Dig receipts. If enabled and approved, Firecrawl is another explicit page reader. Never silently substitute one paid provider for another.
 
+## Verify the property that matters
+
+Identify what would distinguish a genuine substitute from a lookalike. Read the selected SKU's specification, parts drawing, finish code, care guide or certification for the component in question. A family-wide attribute may describe another finish. Preserve conflicts until a more specific source resolves them.
+
+| Buyer cares about | Evidence that helps | What still leaves a gap |
+|---|---|---|
+| A brass finish that develops a natural patina | The maker identifies solid brass **and** an uncoated or unlacquered surface for the selected finish. Care instructions describe natural aging. | A gold color, brushed texture, antique effect or solid brass body alone |
+| A sprayer without a black paddle | A rear view of the selected sprayer shows a matching push button. | A front view hides the control. If the button itself must be metal, verify its material separately. |
+| A solid oak tabletop that can be refinished | The construction sheet specifies solid oak through the top and describes sanding or refinishing. | An oak finish, solid wood legs or oak veneer over a composite core |
+
+Record the requirement, exact part and evidence in ordinary report prose or a compact table. If the evidence stops at the body, leave the accessory unresolved. For example, “matching brass sprayer” supports the seller's material claim but leaves its coating and button material open. Do not assume a price difference identifies the underlying material or its cost.
+
 ## From picture to supplier
 
 1. Use a clean, distinctive catalog photo that actually shows the selected variant. A second view of the underside, label or connector can separate common silhouettes. For a private screenshot, search the visible title and recover a public catalog photo. Do not upload the screenshot or derive a public link for it.
