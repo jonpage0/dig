@@ -93,7 +93,7 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 41 methods · 96 actions · 47 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 41 methods · 104 actions · 47 tools the model sees, with every source on**
 
 Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 15 core Dig tools (including `open_library` and `method`).
 
@@ -119,14 +119,14 @@ Each source and each shared tool is one tool, named after it (`hackernews`, `x`,
 | <img src="docs/logos/linkedin.svg" width="22" height="22" alt=""> | **LinkedIn** | Profiles, companies and posts |
 | <img src="docs/logos/telegram.svg" width="22" height="22" alt=""> | **Telegram** | Public channels and posts |
 |  | **Threads** | Public posts, replies and account posts |
-|  | **China&nbsp;social** | Xiaohongshu, Bilibili, Douyin, Weibo, Zhihu, Kuaishou, WeChat |
+|  | **China&nbsp;social** | Search and read seven platforms, track Douyin and Baidu indices, discover WeChat articles |
 |  | **Facebook&nbsp;ads** | Meta Ad Library advertisers and creatives |
 |  | **Google&nbsp;ads** | Ads Transparency Center advertisers, their ads and ad details |
 | <img src="docs/logos/linkedin.svg" width="22" height="22" alt=""> | **LinkedIn&nbsp;ads** | Ad Library ads with their payer and published targeting |
 | <img src="docs/logos/tiktok.svg" width="22" height="22" alt=""> | **TikTok&nbsp;ads** | Creative Center analytics and the Ad Library |
 | <img src="docs/logos/polymarket.svg" width="22" height="22" alt=""> | **Polymarket** | Prediction-market odds |
 |  | **SEC&nbsp;EDGAR** | SEC filings (10-K, 10-Q, 8-K, S-1, 13F, Form 4) and structured XBRL company financials |
-|  | **Commerce** | Amazon products, reviews and price history |
+|  | **Commerce** | Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Product search, variants, suppliers, image matches and reviews |
 |  | **DataForSEO** | Search results, keywords, rankings and backlinks; Google Trends, Google ads, and app-store and Trustpilot reviews |
 | <img src="docs/logos/reddit.svg" width="22" height="22" alt=""> | **TikHub&nbsp;Reddit** | Advanced Reddit discovery and enrichment |
 
@@ -142,6 +142,8 @@ The two shared tools work alongside any source: **Video analysis** inspects a vi
 Ask for a method by name (“use Dig's x-judge method”) or let the assistant choose. Earlier research is reused: ask the assistant to find what you already researched about a topic.
 
 For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
+
+For sourcing, try “Find a 6 mm aluminum encoder knob on AliExpress and use its photo to find 1688 candidates. Verify dimensions, pack quantities, supplier profiles and price breaks.” Dig keeps promotional, retail and wholesale prices distinct when the marketplace provides them. See [marketplace research](docs/sources.md#marketplace-research).
 
 For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 

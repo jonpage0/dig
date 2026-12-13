@@ -1,6 +1,6 @@
 # Sources and their keys
 
-Dig has 27 research sources and 2 shared tools, with 86 actions between them and 32 research methods (38 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
+Dig has 30 research sources and 2 shared tools, with 104 actions between them and 35 research methods (41 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
 
 ```json
 { "dig": "<the handle dig_start returned>", "action": "x_post", "args": { "posts": ["https://x.com/…/status/…"] } }
@@ -34,7 +34,7 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Firecrawl (`firecrawl`) | JS-rendered pages, PDF pages with optional OCR and layout, and site maps | `FIRECRAWL_API_KEY` | `firecrawl_scrape` $, `firecrawl_map` $ | `firecrawl` | Firecrawl credits |
 | Papers (`papers`) | Scholarly papers, citations, snippets, full text, PDFs and sections | Optional; see [Papers](#papers) | `papers_semantic_scholar_search`, `papers_semantic_scholar_recommendations`, `papers_semantic_scholar_snippets`, `papers_semantic_scholar_relations`, `papers_openalex_search` $, `papers_openalex_content` $, `papers_multi_search` $ †, `papers_sections` †, `papers_fulltext_read` $ †, `papers_pdf_download` $ † | `papers` | Mostly free; OpenAlex reports a US-dollar usage cost its free daily allowance can cover |
 | YouTube (`youtube`) | Video discovery, transcripts, comments and Gemini video understanding | Optional by route; see [YouTube](#youtube) | `youtube` †, `youtube_transcript` $, `youtube_comments` $, `youtube_analyze` $ †, `youtube_analysis_status` $ † | `youtube`, `youtube-video` (with the helper `youtube-summarizer`) | yt-dlp and Data API free; ScrapeCreators credits; Gemini unknown |
-| X (`x`) | Posts, threads, accounts, followers, search, web-indexed search, counts, X News, Communities and the pictures in posts; Grok's search by meaning | `XAI_API_KEY`, `X_BEARER_TOKEN`; optional `SCRAPECREATORS_API_KEY`, sign-in keys and `TIKHUB_API_KEY` | `xsearch` $ †, `x_post` $, `x_search_posts` $, `x_web_search` $, `x_count_posts` $, `x_users` $, `x_follows` $, `x_news` $, `x_explore` $, `x_bookmarks` $, `x_likes` $, `x_community` $, `x_images` | `x-judge`, `x-breadth`, `x-post`, `x-trace` | xAI in US dollars; X reads as post and account reads; ScrapeCreators credits; see [X](#x) |
+| X (`x`) | Posts, threads, accounts, followers, search, web-indexed search, counts, X News, Communities and the pictures in posts; Grok's search by meaning | `XAI_API_KEY`, `X_BEARER_TOKEN`; optional `SCRAPECREATORS_API_KEY`, sign-in keys `TIKHUB_API_KEY` and `JUSTONE_API_KEY` | `xsearch` $ †, `x_post` $, `x_search_posts` $, `x_web_search` $, `x_count_posts` $, `x_users` $, `x_follows` $, `x_news` $, `x_explore` $, `x_bookmarks` $, `x_likes` $, `x_community` $, `x_reply_page` $, `x_images` | `x-judge`, `x-breadth`, `x-post`, `x-trace` | xAI in US dollars; X reads as post and account reads; ScrapeCreators credits; Just One unknown; see [X](#x) |
 | Bluesky (`bluesky`) | Public ATProto post search, threads and profiles | None | `bluesky_search`, `bluesky_thread`, `bluesky_profile` | `bluesky` | Free |
 | Reddit (`reddit`) | Threads, comments and collapsed replies | `SCRAPECREATORS_API_KEY` | `reddit` $ | `reddit` | ScrapeCreators credits |
 | TikHub Reddit (`tikhub_reddit`) | A thread's comments with collapsed-reply continuations, and subreddit context | `TIKHUB_API_KEY` | `tikhub_reddit` $ | `tikhub-reddit` | Unknown (TikHub reports no amount) |
@@ -44,9 +44,12 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Threads (`threads`) | Public posts, replies and account posts | `SCRAPECREATORS_API_KEY` | `threads` $ | `threads` | ScrapeCreators credits |
 | LinkedIn (`linkedin`) | Public profiles, companies and posts | `SCRAPECREATORS_API_KEY` | `scrapecreators_linkedin` $ | `linkedin` | ScrapeCreators credits |
 | Telegram (`telegram`) | Public channel previews and posts | `SCRAPECREATORS_API_KEY` | `scrapecreators_telegram` $ | `telegram` | ScrapeCreators credits |
-| China social (`china_social`) | Xiaohongshu, Bilibili, Douyin, Weibo, Zhihu, Kuaishou, WeChat | `TIKHUB_API_KEY`; optional `JUSTONE_API_KEY` | `china_social_search` $ | `china-social` | Unknown |
+| China social (`china_social`) | Search and read seven Chinese platforms, Douyin and Baidu indices, WeChat rankings | `TIKHUB_API_KEY` for default search, `JUSTONE_API_KEY` for direct reads, trends or explicitly selected search | `china_social_search` $, `china_social_read` $, `china_social_trends` $ | `china-social` | Unknown |
 | SEC EDGAR (`sec`) | SEC filings (10-K, 10-Q, 8-K, S-1, 13F, Form 4), submission histories and XBRL financials | None (optional `SEC_USER_AGENT`) | `sec_search`, `sec_company`, `sec_facts` | `sec` | Free |
-| Commerce (`commerce`) | Amazon products, deals, Best Sellers, price and rank history, reviews | `SCRAPE_DO_API_KEY` (or `SCRAPEDO_API_TOKEN`); optional `NEXSCOPE_API_KEY` | `commerce_search` $, `commerce_product` $, `commerce_history` $, `commerce_reviews` $, `commerce_discover` $ | `commerce` | Scrape.do credits; Nexscope unknown |
+| Commerce (`commerce`) | Amazon research, marketplace search, variants, image matches, supplier checks and reviews | Scrape.do, Nexscope or Just One by route | `commerce_search` $, `commerce_product` $, `commerce_history` $, `commerce_reviews` $, `commerce_discover` $, `commerce_market_search` $ †, `commerce_market_product` $ †, `commerce_market_reviews` $, `commerce_image_search` $, `commerce_supplier` $ | `commerce` | Reported Scrape.do or Nexscope credits, otherwise unknown |
+| Florida Health Finder (`fl_ahca`) | Facility and physician procedure volumes | None | `fl_ahca_choices`, `fl_ahca_facilities`, `fl_ahca_physicians` | `fl-ahca` | Free |
+| Florida MQA (`fl_mqa`) | Practitioner records and NPI lookups | None | `fl_mqa_search`, `fl_mqa_verify`, `fl_mqa_npi` | `fl-mqa` | Free |
+| Florida insurance (`fl_insurance`) | Rate filings and benefit summaries | None. Poppler for page text | `fl_insurance_search`, `fl_insurance_filing`, `fl_insurance_sbc`, `fl_insurance_sbc_read` | `fl-insurance` | Free |
 | TikTok ads (`tiktok_ads`) | Creative Center top ads and the public Ad Library | `TIKHUB_API_KEY`, `SCRAPECREATORS_API_KEY` | `tiktok_ads_search` $, `tiktok_ads_top` $, `tiktok_ads_detail` $, `tiktok_ad_library` $ | `tiktok-ads` | Creative Center unknown; Ad Library ScrapeCreators credits |
 | Facebook ads (`facebook_ads`) | Meta Ad Library advertisers, ads and transcripts | `SCRAPECREATORS_API_KEY` | `facebook_ad_library` $ | `facebook-ads` | ScrapeCreators credits |
 | Google ads (`google_ads`) | Ads Transparency Center advertisers, their ads and ad details | `SCRAPECREATORS_API_KEY` | `google_ad_library` $ | `google-ads` | ScrapeCreators credits |
@@ -55,9 +58,16 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Video analysis (`video`, shared tool) | A supplied video or clip, through Elorian Glimpse | `ELORIAN_API_KEY` | `video_analyze` $ † | helper `video-analyze` | Unknown (tokens shown) |
 | Evidence ranking (`evidence`, shared tool) | A reading order for supplied excerpts, through TypeSafe Jev | `TYPESAFE_API_KEY` | `evidence_rank` $ | helper `evidence-rank` | Unknown (tokens shown) |
 
-Counted from the catalog in `src/sources/index.ts`: 29 entries (27 research sources, 2 shared tools), 86 actions of which 29 are free and 12 slow, and 33 methods for the sources (32 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 38 methods.
+Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 104 actions of which 39 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 41 methods.
 
 A method is a set of instructions for researching one source: what to search, how to weigh it and how to write the report. Your assistant reads one with the `method` tool, or receives it from the host as a prompt or skill. One key can cover several sources: ScrapeCreators serves several social sources, the ad libraries and hosted YouTube transcripts; TikHub serves advanced Reddit, China social, TikTok ads and some X reads.
+
+## Marketplace research
+
+- Amazon uses `SCRAPE_DO_API_KEY` or `SCRAPEDO_API_TOKEN` for current listings, offers and discovery. `NEXSCOPE_API_KEY` provides Amazon reviews and history.
+- `JUSTONE_API_KEY` provides keyword and detail lookups on AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Taobao includes Tmall unless you request Tmall only. Reviews cover Taobao, Tmall, 1688 and JD. Check a 1688 member or a Taobao/Tmall shop with `commerce_supplier`. A successful keyword search does not guarantee detail, profile or review coverage.
+- `NEXSCOPE_API_KEY` is an explicit alternative for AliExpress and 1688 searches and products. Both providers support finding 1688 offers from a public catalog photo. A similar image or marketplace factory flag alone cannot establish manufacturing origin. International Alibaba.com is a separate market.
+- See [examples and filters](../skills/commerce/references/marketplaces.md). Unknown costs stay unknown. Each lookup can incur a charge. Dig never switches providers automatically.
 
 ## GitHub
 

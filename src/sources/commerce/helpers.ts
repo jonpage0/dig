@@ -1193,7 +1193,7 @@ export function providerLabel(provider: CommerceProviderId): string {
 
 export function scopeNote(): string {
   return (
-    "This `commerce` surface is currently Amazon-only. " +
+    "This action covers Amazon. Use commerce_market_search for other marketplaces. " +
     "Scrape.do handles current-state search, PDP detail, offer-listing context, and `commerce_discover` (deals, Best Sellers / New Releases charts, seller profiles); " +
     "Nexscope provides retrospective trend series through `commerce_history` and review text through `commerce_reviews`."
   );

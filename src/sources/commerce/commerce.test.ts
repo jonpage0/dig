@@ -88,13 +88,14 @@ describe("commerce source plugin", () => {
     else process.env.NEXSCOPE_API_KEY = savedNexscope;
   });
 
-  test("exports commerceSource as named and default with all 5 actions", () => {
+  test("keeps Amazon actions in their original order and publishes marketplace research", () => {
     assert.equal(commerceSource, namedCommerceSource);
     assert.equal(commerceSource.id, "commerce");
     assert.equal(commerceSource.group, "markets");
     assert.deepEqual(
       commerceSource.actions.map((a) => a.name),
-      ["commerce_search", "commerce_product", "commerce_history", "commerce_reviews", "commerce_discover"],
+      ["commerce_search", "commerce_product", "commerce_history", "commerce_reviews", "commerce_discover",
+        "commerce_market_search", "commerce_market_product", "commerce_market_reviews", "commerce_image_search", "commerce_supplier"],
     );
   });
 

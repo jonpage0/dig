@@ -148,6 +148,8 @@ export interface SourcePlugin {
   readonly keys?: readonly (string | readonly string[])[];
   /** Credentials the source works without: a missing one leaves it `partial`, never needing setup. */
   readonly optionalKeys?: readonly OptionalKeyGroup[];
+  /** Disjoint provider routes. Any one group permits some use, with no automatic failover. */
+  readonly needsOneProvider?: boolean;
   readonly credential?: string;
   readonly requires?: readonly string[];
   readonly envSettings?: readonly EnvSettingMeta[];

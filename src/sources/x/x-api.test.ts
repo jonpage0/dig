@@ -110,7 +110,7 @@ describe("x SourcePlugin & X API actions", () => {
     }
   });
 
-  it("exports xSource with all 13 actions, clean X API docs billing link, slow xsearch, and returnsImages x_images", () => {
+  it("exports all X actions, clean X API docs billing link, slow xsearch, and returnsImages x_images", () => {
     assert.equal(xSource, xDefault);
     assert.equal(xSource.id, "x");
     assert.equal(xSource.group, "social");
@@ -130,6 +130,7 @@ describe("x SourcePlugin & X API actions", () => {
         "x_likes",
         "x_community",
         "x_images",
+        "x_reply_page",
       ],
     );
     assert.equal(xsearchAction.slow, true);

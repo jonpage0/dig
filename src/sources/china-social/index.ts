@@ -10,11 +10,12 @@ import {
   defineSource,
   failed,
   outcome,
-  setOutsideChat,
   type ActionOutcome,
   type SourcePlugin,
 } from "../../core/plugin.ts";
 import { knownSecrets, redactText, redactValue } from "../../core/secrets.ts";
+import { JUSTONE_PROVIDER, justOneGet, parseProviderJson } from "../shared/justone.ts";
+import { chinaReadAction, chinaTrendsAction } from "./justone.ts";
 import {
   MISSING_TIKHUB_KEY,
   TIKHUB_BILLING,
@@ -148,8 +149,6 @@ const MAX_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_PAGE = 1;
 
-const justoneBaseUrl = (): string => process.env.JUSTONE_BASE_URL?.trim() || "https://api.justoneapi.com";
-
 function normalizeWhitespace(value: string | undefined | null): string | null {
   if (!value) return null;
   const normalized = value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -182,15 +181,6 @@ function firstString(...values: unknown[]): string | null {
 
 function opaqueString(...values: unknown[]): string | null {
   return values.find((value): value is string => typeof value === "string" && value.length > 0) ?? null;
-}
-
-/** Quote large 16+ digit integer tokens before JSON.parse so provider IDs never round. */
-function parseProviderJson(text: string): unknown {
-  return JSON.parse(
-    text.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (token) =>
-      /^-?\d{16,}$/.test(token) ? JSON.stringify(token) : token,
-    ),
-  );
 }
 
 function firstNumber(...values: unknown[]): number | null {
@@ -880,81 +870,22 @@ function platformResult(args: {
   };
 }
 
-function parseJustOnePayload(value: Record<string, unknown>): Record<string, unknown> {
-  if (typeof value.data !== "string") return value;
-  try {
-    const parsed = parseProviderJson(value.data);
-    return { ...value, data: asRecord(parsed) ?? parsed };
-  } catch {
-    return value;
-  }
-}
-
-function fetchJustOneJson(
-  args: ProviderSearchArgs,
-): Effect.Effect<
-  { readonly ok: true; readonly data: ProviderJsonResult } | { readonly ok: false; readonly cancelled: boolean; readonly error: string },
-  never,
-  PaidHttp
-> {
+function fetchJustOneJson(args: ProviderSearchArgs) {
   return Effect.gen(function* () {
-    const token = process.env.JUSTONE_API_KEY?.trim();
-    if (!token) return { ok: false as const, cancelled: false, error: `JUSTONE_API_KEY is not set in Dig's keys.env. ${setOutsideChat()}` };
     if (!args.cursor && (!args.justoneStart || !args.justoneEnd)) {
       return {
-        ok: false as const,
-        cancelled: false,
-        error:
-          "Just One initial requests require justone_start and justone_end (yyyy-MM-dd HH:mm:ss); official prose requires them despite optional OpenAPI flags.",
+        ok: false as const, cancelled: false,
+        error: "Just One initial requests require justone_start and justone_end (yyyy-MM-dd HH:mm:ss).",
       };
     }
-    const url = new URL("/api/search/v1", justoneBaseUrl());
-    url.searchParams.set("token", token);
-    url.searchParams.set("keyword", args.query);
-    url.searchParams.set("source", args.platform === "wechat" ? "WEIXIN" : args.platform.toUpperCase());
-    if (args.justoneStart) url.searchParams.set("start", args.justoneStart);
-    if (args.justoneEnd) url.searchParams.set("end", args.justoneEnd);
-    if (typeof args.cursor === "string") url.searchParams.set("nextCursor", args.cursor);
-
-    const res = yield* Effect.result(
-      paidRequest({
-        url: url.href,
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: args.signal,
-        timeoutMs: DEFAULT_TIMEOUT_MS,
-        keep: args.keep,
-        label: "search/v1",
-        parseJson: parseProviderJson,
-      }),
-    );
-    if (Result.isFailure(res)) {
-      if (args.signal.aborted) return { ok: false as const, cancelled: true, error: "Just One API request cancelled" };
-      return {
-        ok: false as const,
-        cancelled: false,
-        error: `Just One API transport failed (token-bearing diagnostics withheld). ${unansweredCost("Just One API")}`,
-      };
-    }
-    const response = res.success;
-    const record = asRecord(response.payload);
-    if (response.status < 200 || response.status >= 300) {
-      return { ok: false as const, cancelled: false, error: `Just One API returned HTTP ${response.status}` };
-    }
-    if (!record) return { ok: false as const, cancelled: false, error: "Just One API returned a non-object JSON payload" };
-    const code = firstNumber(record.code);
-    if (code !== 0) return { ok: false as const, cancelled: false, error: `Just One API returned code ${code ?? "unknown"}` };
-    const payload = parseJustOnePayload(record);
-    return {
-      ok: true as const,
-      data: {
-        payload,
-        httpStatus: response.status,
-        attempts: 1,
-        durationMs: response.durationMs,
-        requestId: firstString(record.requestId, record.request_id) ?? response.requestId ?? null,
-      },
-    };
+    const res = yield* justOneGet("/api/search/v1", {
+      keyword: args.query, source: args.platform === "wechat" ? "WEIXIN" : args.platform.toUpperCase(),
+      start: args.justoneStart, end: args.justoneEnd,
+      nextCursor: typeof args.cursor === "string" ? args.cursor : undefined,
+    }, args);
+    if (!res.ok) return res;
+    const { payload, httpStatus, durationMs, requestId } = res;
+    return { ok: true as const, data: { payload, httpStatus, durationMs, requestId, attempts: 1 } };
   });
 }
 
@@ -1676,15 +1607,19 @@ export const chinaSocialSource: SourcePlugin = defineSource({
   id: "china-social",
   group: "social",
   label: "China social",
-  description: "Seven platforms via TikHub and an optional fallback",
+  description: "Search, read public posts and articles, and compare Chinese trend data",
   about:
-    "Mainland-China social platforms (Xiaohongshu, Bilibili, Douyin, Weibo, Zhihu, Kuaishou and WeChat) through TikHub, with the Just One API as a fallback used only when asked for. Reports translate what they quote.",
-  providers: [TIKHUB_PROVIDER, { name: "Just One API", url: "https://justoneapi.com" }],
+    "Seven mainland-China platforms. TikHub is the default search backend. Just One provides explicit cross-platform search, item reads, Douyin and Baidu indices and WeChat breakout rankings.",
+  providers: [TIKHUB_PROVIDER, JUSTONE_PROVIDER],
   billing: `${TIKHUB_BILLING} Just One needs its own key and account.`,
   env: ["TIKHUB_API_KEY", "TIKHUB_BASE_URL", "JUSTONE_API_KEY", "JUSTONE_BASE_URL"],
-  keys: ["TIKHUB_API_KEY"],
-  credential: "TIKHUB_API_KEY; JUSTONE_API_KEY only for explicit fallback",
-  actions: [chinaSocialSearchAction],
+  needsOneProvider: true,
+  optionalKeys: [
+    { names: ["TIKHUB_API_KEY"], whenAbsent: "The default search route needs TikHub. Select provider=justone to use Just One." },
+    { names: ["JUSTONE_API_KEY"], whenAbsent: "Just One search, direct reads and trends require JUSTONE_API_KEY." },
+  ],
+  credential: "TIKHUB_API_KEY for default search. JUSTONE_API_KEY for Just One search, reads and trends.",
+  actions: [chinaSocialSearchAction, chinaReadAction, chinaTrendsAction],
 });
 
 export default chinaSocialSource;

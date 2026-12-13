@@ -1082,7 +1082,7 @@ const SETTINGS_DESCRIPTION = [
   "- search_semantic: boolean, local semantic search of reports.",
   "- spend_dig_ceiling_usd: US dollars one dig's calls may record before its paid calls stop; 0 removes the ceiling.",
   "- spend_ask_above_usd: ask before a paid call whose action has typically cost at least this many USD here, or has no priced call yet; 0 never asks.",
-  "- spend_max_credits: maximum provider credits (ScrapeCreators, Scrape.do, Firecrawl) one dig may spend; 0 removes the cap.",
+  "- spend_max_credits: maximum provider credits (ScrapeCreators, Scrape.do, Nexscope, Firecrawl) one dig may spend; 0 removes the cap.",
   "- spend_max_x_post_reads: maximum X post reads one dig may record; 0 removes the cap.",
   "- spend_max_x_account_reads: maximum X account reads one dig may record; 0 removes the cap.",
   "- spend_max_unknown_calls: maximum unknown-cost paid calls one dig may make; 0 removes the cap.",
@@ -1666,7 +1666,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
     {
       title: "Find saved X posts and direct replies",
       description:
-        "Free local search in one dig's retained X API post searches, lookups and user timelines. Find an author's reply by words in the parent, including replies such as 'yes'. Matches link to original objects. Follow-up queries are suggestions only. Check coverage before inferring absence.",
+        "Free local search in one dig's retained X API post searches, lookups and user timelines plus Just One reply pages. Find an author's reply by words in the parent, including replies such as 'yes'. Matches link to original objects. Follow-up queries are suggestions only. Check coverage before inferring absence.",
       inputSchema: toMcpSchema(LibraryXPostsInput, { onExcessProperty: "error" }),
       outputSchema: toMcpSchema(Schema.Struct({
         dig: Schema.String,

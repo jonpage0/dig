@@ -162,3 +162,36 @@ test("private collections and generated commentary stay outside the public X loo
   assert.deepEqual(result.matches.map((item) => item.id), ["95"]);
   await assert.rejects(f.search({ receipt: f.receipts[0].id }), /no matching X API receipt/);
 });
+
+test("Just One replies match native parents and keep exact pointers into unmodified reply objects", async () => {
+  const f = fixture();
+  f.add([{ data: [question("101")], includes: { users: [{ id: "12", username: "asker" }] } }]);
+  const raw = { tweet_id: "2131234567890123456", screen_name: "builder", user_info: { rest_id: "22", screen_name: "builder" },
+    created_at: "Sat Dec 12 14:24:58 +0000 2026", text: "Yes.", in_reply_to_status_id_str: "101", conversation_id: "101" };
+  const file = f.add([{ code: 0, data: { status: "ok", timeline: [raw,
+    { ...raw, tweet_id: "579", in_reply_to_status_id_str: "103" }] } }], { tool: "x_reply_page" });
+  f.originals.set(file, f.originals.get(file)!.replace('"public"', '"twitter/get-post-comments/v1"'));
+  const result = await f.search({ author: "builder", query: "new formats" });
+  assert.equal(result.status, "complete");
+  assert.equal(result.total, 1);
+  const hit = result.matches[0];
+  assert.equal(hit.id, raw.tweet_id);
+  assert.equal(hit.via, "replied_to");
+  assert.equal(hit.authorId, "22");
+  assert.equal(hit.original.provider, "justone");
+  assert.equal(hit.original.pointer, "/responses/0/body/data/timeline/0");
+  const read = hit.original.read;
+  assert.deepEqual(JSON.parse(f.originals.get(file)!.slice(read.offset, hit.original.endOffset)), raw);
+  assert.equal(result.context[0].id, "101");
+  assert.equal(result.followUp, undefined);
+  assert.equal((await f.search({ posts: ["101"] })).matches.length, 2);
+});
+
+test("unrecognized third-party response envelopes cannot masquerade as native X API posts", async () => {
+  const f = fixture();
+  f.add([{ data: [question("1")] }], { tool: "x_reply_page" });
+  const result = await f.search({});
+  assert.equal(result.total, 0);
+  assert.equal(result.status, "partial");
+  assert.equal(result.coverage.skippedCount, 1);
+});

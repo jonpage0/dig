@@ -283,7 +283,7 @@ export const runSetupWizard = (
       }
       if (optionalByKey.size > 0) {
         const enterOptional = yield* Prompt.Confirm({
-          message: `Enter optional keys now (${[...optionalByKey.keys()].join(", ")})? Their sources work without them.`,
+          message: `Enter provider keys now (${[...optionalByKey.keys()].join(", ")})? Choose the routes you need.`,
           initial: false,
         });
         if (enterOptional) yield* promptKeys(optionalByKey);

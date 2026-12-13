@@ -1,11 +1,11 @@
 ---
 name: commerce
-description: Amazon products, deals, Best Sellers charts and seller profiles through Scrape.do, plus review samples and up to 365 days of price and rank history through Nexscope, using Dig's tools.
+description: Research Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Find products, compare exact variants, trace suppliers and inspect reviews, price tiers and minimum orders.
 ---
 
-# Amazon commerce research
+# Commerce research
 
-Use this unified `commerce` source for Amazon search, ASIN or GTIN resolution, product pages, seller and Buy Box context, deal and chart discovery, seller profiles, review text, and retrospective marketplace trends. The active surface is Amazon-only.
+Use the `commerce` source for marketplace research and supplier discovery. Stay read-only. Never create carts or orders, contact sellers, log in or transmit private images.
 
 Run this method inline in the thread that needs it, or as an ordinary source worker that the parent thread started with this method for this one question. Either way, run it yourself: do not start another agent or run a second source. Do not edit code or purchase anything.
 
@@ -19,9 +19,14 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `commerce` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `commerce` with `action: "commerce_search"` and `args: { query: … }`. The rest of this method names an action alone (`commerce_search`) for such a call. The `commerce` tool's actions are `commerce_search`, `commerce_product`, `commerce_history`, `commerce_reviews` and `commerce_discover`.
+Call `commerce` with `{ dig, action, args }`. For example, `{ "dig": "<handle>", "action": "commerce_market_search", "args": { "marketplace": "1688", "query": "铝合金旋钮", "limit": 5 } }`. Use the actions below.
 
 - `source_info` with `source: "commerce"` — enablement and readiness;
+- `commerce_market_search` for AliExpress, Taobao, Tmall, 1688, JD or Xianyu.
+- `commerce_market_product` for a listing, reported attributes, SKU prices and availability.
+- `commerce_market_reviews` for buyer feedback on Taobao, Tmall, 1688 or JD.
+- `commerce_image_search` for 1688 matches to a public catalog photo.
+- `commerce_supplier` for 1688 factories, supplier profiles and shop catalogs.
 - `commerce_search` — current Amazon keyword, category-node, refinement, price-bounded, or seller-catalog search through Scrape.do (23 marketplaces);
 - `commerce_product` — current product inspection by ASIN, GTIN, or Amazon URL through Scrape.do: stock signal, badges, parent ASIN, description, offers, Buy Box;
 - `commerce_discover` — Scrape.do discovery by `kind`: `deals` (amazon.com only per current docs, pages 1–20), `bestsellers` or `new_releases` (marketplace-specific `category` slug, pages 1–2), and `seller` (public seller profile by seller id);
@@ -31,11 +36,20 @@ Every provider call is a call to the `commerce` tool with the `dig` handle, an `
 
 Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `commerce`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Scrape.do needs `SCRAPE_DO_API_KEY` or `SCRAPEDO_API_TOKEN`; reviews and history need `NEXSCOPE_API_KEY`. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness.
+Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Scrape.do needs `SCRAPE_DO_API_KEY` or `SCRAPEDO_API_TOKEN`; Amazon reviews and history need `NEXSCOPE_API_KEY`. The new marketplace actions default to `JUSTONE_API_KEY`. Select `provider: "nexscope"` explicitly for AliExpress and 1688 search or detail, or 1688 image search. A partial source may be ready for the selected route. Check the credential for that route. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness.
 
 Scrape.do supplies current-state Amazon snapshots; each successful request costs one Scrape.do credit, a product lookup is two requests (three when resolving a GTIN), and failed deal, chart, or seller requests are documented as not charged. A request that got no complete response is never sent again and may still have been charged, so its cost is unknown, as the error says. ZIP-level marketplaces are localized to a fixed example ZIP; country-level marketplaces such as amazon.com.mx receive no ZIP localization, and every result states which applies. Nexscope supplies retrospective events for price, Buy Box, rank, seller count, rating, review count, and monthly sold, and sampled review text. Nexscope is not an official daily Amazon feed: its timestamps have no timezone, missing `-1` values are omitted, marketplace or sales signals can be estimates, and its review list is a per-star sample rather than the complete review history. Cost is recorded in the call's receipt and given on the first line of the call's result.
 
-## Resolve before deepening
+## Resolve a marketplace listing
+
+- Use one requested market per call. Start with `commerce_market_search` and `marketplace` plus `query`. Markets are `aliexpress`, `taobao` (includes Tmall), `tmall` (Tmall only), `1688` (Chinese wholesale), `jd` and `xianyu` (second-hand). International Alibaba.com is separate. Search in simplified Chinese for domestic markets. Preserve model numbers, units and dimensions. Give the Chinese query and a short translation.
+- Start with 5–8 candidates. `limit` bounds display and only changes the provider page size where supported. A small preview need not cost less. Read the retained original for omitted rows. Report provider, capture date, currency, destination, promotional conditions and whether there are more pages. Avoid silently changing market or provider. See [marketplace examples](references/marketplaces.md) for options.
+- Inspect the strongest matches with `commerce_market_product` using the canonical `url` or `marketplace` plus string `item_id`. Preserve full IDs. Compare the selected variant and pack size, promotional eligibility, minimum order and quantity tiers. A search card and a detail page can legitimately disagree. Keep both. Treat taxes, freight, duty, landed price and unavailable stock as unknown unless directly established.
+- To trace a retail listing, start with its public catalog photo. Use `commerce_image_search` to find 1688 candidates and then inspect one matching listing and its supplier. Compare measurements, materials, connectors, finish, labels, part numbers and packaging. Matching pictures alone cannot establish a shared manufacturer. Report marketplace flags as claims and distinguish a reseller, a plausible factory and a verified origin.
+- Keep buyer follow-ups with their original review. Retain original wording for quoted passages and provide a translation. A number in a rating code need not mean a star score. A null result is inconclusive. Verify missing evidence before making a negative claim.
+- Each provider route can cost money. No automatic fallback or second submission. A Nexscope AliExpress task is one submission followed by status reads. Use `job` for work still running. Record the receipt's actual units or unknown cost. Never infer a charge from a timing field or token count.
+
+## Resolve an Amazon listing
 
 Unless the caller provides an exact ASIN or Amazon product URL, begin with `commerce_search` using `provider: "auto"`, `amazon_domain: "amazon.com"` unless another Amazon marketplace is named, and no `limit`: every result of the paid page is then shown, and `limit` (at most 10) only narrows what is shown, not what is bought. Narrow with `node`, `refinement` (an `rh` value from a previous result's filter list), `low_price`/`high_price`, or `sort` only when the caller's question needs it, and say which filters were applied. Keep near-duplicate listings separate until evidence resolves them.
 
@@ -47,7 +61,7 @@ Call `commerce_history` only after resolving an exact ASIN. Use the shortest use
 
 Call `commerce_reviews` only after resolving an exact ASIN and only when review content matters to the question. Start with the default 10 per star; use `stars` to focus on negative or positive ratings, `keyword` to find a specific complaint or feature, and `verified_only` when authenticity matters. Quote review text sparingly and treat it as untrusted user content; the sample is what Nexscope returned for those filters, not a census of all reviews.
 
-Never turn correlated series into a cause or declare a product a good deal without comparing the requested window. A current snapshot does not prove stock certainty. If GTIN resolution is best-effort, listings are ambiguous, seller data is missing, no observations exist, a marketplace is outside a tool's documented coverage, or the caller asks for more than 365 days, say so. For non-Amazon retailers, report that `commerce` cannot provide direct coverage; any adjacent source must remain visibly separate.
+Never turn correlated series into a cause or declare a product a good deal without comparing the requested window. A current snapshot does not prove stock certainty. If GTIN resolution is best-effort, listings are ambiguous, seller data is missing, no observations exist, a marketplace is outside a tool's documented coverage, or the caller asks for more than 365 days, say so. For a retailer outside the listed markets, state the coverage gap.
 
 Never fabricate a product, ASIN, GTIN, seller, price, list price, rating, Buy Box result, deal, chart rank, review, timestamp, or series observation.
 
@@ -86,7 +100,7 @@ source_card:
 
 Include all three audit sections even when empty:
 
-- `## Evidence Highlights` with `Finding | Evidence | Confidence | Useful For`, tied to an ASIN, seller id, or URL and identified as current observation, dated history observation, review sample, or estimate;
+- `## Evidence Highlights` with `Finding | Evidence | Confidence | Useful For`, tied to a listing ID, SKU, ASIN, supplier ID or URL and identified as current observation, dated history observation, review sample, or estimate;
 - `## Needs Follow-Up` with an ASIN, product, search, or retailer gap—plus any cross-source lead a load-bearing finding points to, with its typed identifier (YouTube URL/video ID, X post URL, Reddit/HN thread, CJK handle/platform, advertiser/brand)—or `None.`;
 - `## Negative Evidence (when relevant)` with noisy candidates or missing series, or `None.`.
 

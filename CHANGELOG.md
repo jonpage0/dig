@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.4.0 — 2026-12-13
+
+- Added keyword and listing research for AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Commerce also supports buyer review samples, 1688 image matching and factory discovery, and seller profiles and catalogs. Amazon actions retain their existing arguments.
+- Added Just One as a commerce provider and explicit Nexscope routes for AliExpress and 1688. Dig keeps variant prices, promotions, wholesale tiers, minimum orders and seller claims separate. No automatic provider switching or repeated paid submissions.
+- Added public China social item reads, Douyin keyword trends, Baidu daily indices and WeChat breakout articles. Setup now distinguishes independent provider choices.
+- Added an optional Just One cursor page for X replies. The local X reader can connect those replies to saved X API parents and point back to the original timeline records.
+
 ## 2.3.0 — 2026-12-12
 
 - Added `library_x_posts` to find retained public X posts, Articles and direct replies by the question they answer. Results include receipt-backed original reads and a separate, optional follow-up query for questions with no saved reply. The local search makes no provider requests.

@@ -230,7 +230,7 @@ export const ACCOUNTS: readonly ProviderAccount[] = [
     signup: "https://dashboard.justoneapi.com/en",
     keys: ["JUSTONE_API_KEY"],
     billing:
-      "Its own account, used only when China social’s fallback is asked for. Dig shows these calls’ cost as unknown.",
+      "Paid marketplace, China social and X reply lookups. Dig records their cost as unknown.",
   },
   {
     id: "scrape-do",
@@ -244,7 +244,7 @@ export const ACCOUNTS: readonly ProviderAccount[] = [
     name: "Nexscope",
     signup: "https://www.nexscope.ai/seller/api-access?tab=api-keys",
     keys: ["NEXSCOPE_API_KEY"],
-    billing: `Paid from your Nexscope account. ${UNKNOWN_COST}`,
+    billing: "Paid from your Nexscope account. Dig records explicitly settled marketplace credits when returned. Other charges are unknown.",
   },
   {
     id: "dataforseo",

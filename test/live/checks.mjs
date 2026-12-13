@@ -61,6 +61,9 @@ export const CHECKS = [
   { tool: 'scrapecreators_linkedin', args: { kind: 'company', url: 'https://www.linkedin.com/company/nasa' } },
   { tool: 'scrapecreators_telegram', args: { kind: 'channel', handle: 'durov' } },
   { tool: 'china_social_search', args: { query: '人工智能', platforms: ['bilibili'], limit: 1 } },
+  { tool: 'china_social_trends', args: { platform: 'wechat', range: '7d', limit: 2 }, note: 'Just One, one page of public article rankings.' },
+  { tool: 'commerce_market_search', args: { marketplace: 'taobao', query: '键盘', limit: 2 } },
+  { tool: 'commerce_supplier', args: { kind: 'factories', marketplace: '1688', query: '数据线', limit: 3 } },
   { tool: 'commerce_search', args: { query: 'usb c cable', limit: 1 } },
   { tool: 'commerce_product', args: { asin: '0132350882' }, note: 'Clean Code (ISBN-10 0132350882, its amazon.com ASIN).' },
   { tool: 'commerce_history', args: { asin: '0132350882', days: 30, max_points: 4 } },
@@ -108,6 +111,11 @@ export const SKIPPED = [
   { tool: 'x_bookmarks', reason: 'Reads the signed-in account’s bookmarks: needs an X sign-in.' },
   { tool: 'x_likes', reason: 'Reads the signed-in account’s likes: needs an X sign-in.' },
   { tool: 'x_images', reason: 'Needs an image link that another call returns (x_post or x_search_posts).' },
+  { tool: 'x_reply_page', reason: 'Needs a public post with replies selected from x_search_posts.' },
+  { tool: 'china_social_read', reason: 'Needs a current content ID or article URL from China social search or rankings.' },
+  { tool: 'commerce_market_product', reason: 'Needs a current ID from commerce_market_search.' },
+  { tool: 'commerce_market_reviews', reason: 'Needs a reviewable product ID from commerce_market_search.' },
+  { tool: 'commerce_image_search', reason: 'Needs a public catalog image from commerce_market_search.' },
   { tool: 'bluesky_thread', reason: 'Needs a post URL or AT URI that bluesky_search or bluesky_profile returns.' },
 ];
 

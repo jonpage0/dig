@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import type { ReadFileResult, Receipt } from "../../core/library.ts";
 import { collectionIssue } from "./observations.ts";
+import { REPLIES_PATH, replyRow } from "./reply-page.ts";
 import {
   articleLinks,
   HANDLE,
@@ -39,13 +40,15 @@ export const LibraryXPostsInput = Schema.Struct({
 
 type Request = typeof LibraryXPostsInput.Type;
 type ReadOriginal = (file: string, limit: number) => Promise<ReadFileResult>;
-const PUBLIC_READS = new Set(["x_search_posts", "x_post", "x_users"]);
+const PUBLIC_READS = new Set(["x_search_posts", "x_post", "x_users", "x_reply_page"]);
 const MAX_FILES = 128;
 const MAX_CHARS = 48 * 1024 * 1024;
 
 interface Observation {
   readonly id: string;
   readonly post: Json;
+  /** A Just One record differs from the normalized X view. Point into the unmodified raw response. */
+  readonly rawPost?: Json;
   readonly author: string | null;
   readonly authorSource?: "profile" | "mention";
   readonly text: string;
@@ -119,6 +122,24 @@ function collectOriginal(posts: Map<string, Observation>, receipt: Receipt, orig
   for (const [page, response] of raw.responses.entries()) {
     const body = rec(response?.body);
     if (!body || response.status !== 200 || String(response.label).includes(VIA_TIKHUB)) continue;
+    if (receipt.tool === "x_reply_page") {
+      const data = rec(body.data);
+      if (response.label !== REPLIES_PATH.slice(5) || (body.code !== 0 && body.code !== "0") ||
+        !Array.isArray(data?.timeline) || (data.status && data.status !== "ok")) continue;
+      readable = true;
+      for (const [index, value] of data.timeline.entries()) {
+        const rawPost = rec(value);
+        const parsed = rawPost && replyRow(rawPost);
+        if (!rawPost || !parsed) { malformed = true; continue; }
+        const { id, author, authorId, text, parent, publishedAt } = parsed;
+        const post = { id, text, author_id: authorId, created_at: publishedAt, entities: rawPost.entities,
+          referenced_posts: parent ? [{ type: "replied_to", id: parent }] : [] };
+        collect(posts, { id, author, authorSource: author ? "profile" : undefined, text,
+          original, receipt, rawPost, post, primary: true, variants: false,
+          article: "", title: "", links: linksOf(post), pointer: `/responses/${page}/body/data/timeline/${index}` });
+      }
+      continue;
+    }
     const includes = rec(body.includes);
     if (receipt.tool === "x_search_posts" && collectionIssue(body)) malformed = true;
     const names = pageAuthors(body);
@@ -175,7 +196,7 @@ function readTarget(item: Observation) {
   // Earlier archives used compact JSON.
   const spaces = text.startsWith("{\n") ? 2 : 0;
   const indent = " ".repeat(spaces * path.length);
-  const raw = JSON.stringify(item.post, null, spaces).replaceAll("\n", "\n" + indent);
+  const raw = JSON.stringify(item.rawPost ?? item.post, null, spaces).replaceAll("\n", "\n" + indent);
   let offset = text.indexOf(raw);
   if (offset !== text.lastIndexOf(raw)) offset = repeatedObjectOffset(text, path, raw, spaces);
   if (offset < 0) return { read: { file } };
@@ -211,6 +232,7 @@ function describe(item: Observation, words: string[]) {
     ...(item.variants ? { differentObservations: true } : {}),
     references: related(item.post),
     original: {
+      ...(item.rawPost ? { provider: "justone" } : {}),
       receipt: item.receipt.id,
       observedAt: item.receipt.at,
       location: item.primary ? "result" : "expansion",

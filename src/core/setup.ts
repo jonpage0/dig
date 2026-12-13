@@ -148,10 +148,11 @@ export function makeSetupLayer(
               if (!found) notes.push(group.whenAbsent);
             }
             const missingPrereqs = (p.requires ?? []).filter((r) => !prereqMap.get(r));
-            // Presence only: nothing is run or requested to decide readiness. A missing optional credential
-            // leaves a source `partial`; it never makes one need setup, nor stands in for a required one.
+            // A source with independent paid routes needs at least one configured provider.
+            // Its other routes stay visibly unavailable, without requiring every account.
+            const noProvider = p.needsOneProvider && !optionalKeys.some(k => k.set);
             const readiness: SourceReadiness =
-              missingKeys.length === 0 && missingPrereqs.length === 0
+              noProvider ? "needs_setup" : missingKeys.length === 0 && missingPrereqs.length === 0
                 ? notes.length === 0
                   ? "ready"
                   : "partial"

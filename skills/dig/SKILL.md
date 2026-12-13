@@ -39,7 +39,7 @@ Before choosing among paid tools, look at each source's `history` in `source_inf
 - `papers`: scholarly literature, citations, related work, full text.
 - `sec`: free, keyless SEC EDGAR filings (10-K, 10-Q, 8-K, S-1, DEF 14A, 13F, Form 4), company submission histories, and structured XBRL financial facts.
 - `dataforseo`: paid search-market data (SERPs, keywords, rankings, backlinks, local business, AI visibility) from DataForSEO's v3 API. `dataforseo-ai-visibility`: a brand's mentions and citations in AI answers, compared with competitors and over time, from DataForSEO LLM Mentions.
-- For X, lead with X's API. For a supplied post's text, call `x_post` inline. Choose `x-post` for the thread, article, media or reactions, and `x-trace` to follow a claim through the people and sources behind it. Give the tracer seeds and a budget in post and account reads.
+- For X, lead with X's API. For a supplied post's text, call `x_post` inline. Choose `x-post` for the thread, article, media or reactions, and `x-trace` to follow a claim through the people and sources behind it. Give the tracer seeds and a budget in post and account reads. For a specific reply coverage gap, `x_reply_page` offers a separate Just One sample with a continuation cursor.
 - For what's new on X, use `x-breadth` to find developments and `x-judge` to check their significance. Start with a time-bounded `x_search_posts` by recency. For growth claims, compare equal complete periods via `x_count_posts` and check for echoes of one source. Use free local `library_x_posts` to find prior reads, including answers that only match the question’s terms through their parent ID. Check `followUp` for questions still missing a reply before paying for more. Inspect images with `x_images` and reserve Grok (`xsearch`) for semantic leads or targeted video.
 - For a person's own X bookmarks or likes, call `x_bookmarks` or `x_likes` directly under a dig, with optional `match` and X sign-in. `x_explore` finds trends by place, reads Lists, and finds Communities by topic. `x_community` reads a Community and its posts.
 - `fl-ahca`: Florida facility procedure volumes and five physician-level inpatient procedure counts.
@@ -50,8 +50,8 @@ Before choosing among paid tools, look at each source's `history` in `source_inf
 - `hackernews`: Hacker News stories, comments, Ask HN, Show HN.
 - `polymarket`: market-implied probabilities, volume, liquidity, movement.
 - `youtube`: discover videos and research transcript-grounded creator claims; read a video's comments. `youtube-video`: deeper analysis of supplied public YouTube videos, with Gemini 3.8 Flash as the standard and Argon for harder reasoning; save its own standard YouTube source report. Glimpse remains a separate tool for focused visual inspection.
-- `china-social`: Xiaohongshu, Bilibili, Douyin, Weibo, Zhihu, Kuaishou, WeChat.
-- `commerce`: Amazon products, deals, charts, sellers, reviews, up to 365 days of history.
+- `china-social`: search seven Chinese platforms, read public posts, compare Douyin or Baidu index data, and find WeChat breakout articles.
+- `commerce`: Amazon products, deals, sellers and history. Search AliExpress, Taobao, Tmall, JD, Xianyu and 1688. Use public product images to find 1688 candidates, then check SKUs, minimum orders, sellers, factory signals and reviews.
 - `tiktok`, `instagram`, `linkedin`, `telegram`, `threads`: public evidence from each platform.
 - `facebook`: public Facebook profiles, posts, groups, video search and events; supplied post links, comments and available transcripts.
 - `facebook-ads`: Meta Ad Library advertisers, ad creatives, run dates and available transcripts, not inferred performance.

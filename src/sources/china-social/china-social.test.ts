@@ -122,7 +122,7 @@ describe("china-social source plugin", () => {
     assert.equal(chinaSocialSource.group, "social");
     assert.deepEqual(
       chinaSocialSource.actions.map((a) => a.name),
-      ["china_social_search"],
+      ["china_social_search", "china_social_read", "china_social_trends"],
     );
   });
 

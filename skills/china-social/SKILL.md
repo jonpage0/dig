@@ -1,6 +1,6 @@
 ---
 name: china-social
-description: Mainland-China social evidence across Xiaohongshu, Bilibili, Douyin, Weibo, Zhihu, Kuaishou and WeChat through TikHub, with an explicit Just One fallback and careful translation, using Dig's tools.
+description: Search mainland Chinese platforms, open linked posts and articles, and study Douyin, Baidu and WeChat trends with TikHub and Just One.
 ---
 
 # China-social research
@@ -19,19 +19,30 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `china_social` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `china_social` with `action: "china_social_search"` and `args: { query: …, platforms: […] }`. Its one action is `china_social_search`.
+Every provider call is a call to the `china_social` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `china_social` with `action: "china_social_search"` and `args: { query: …, platforms: […] }`.
 
 - `source_info` with `source: "china-social"` for enablement and readiness;
 - `china_social_search` for all seven platforms;
+- `china_social_read` with `platform` and public `target` (ID or permalink) for the original text or video metadata through Just One.
+- `china_social_trends` for Douyin keyword time series, the national daily Baidu index or WeChat breakout articles through Just One.
 - `research_save` with `source: "china-social"` and `agent: "china-social"` for the report.
 
 Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `china_social`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. The primary backend needs `TIKHUB_API_KEY`; `JUSTONE_API_KEY` matters only for the explicit fallback. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness.
+Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. The primary backend needs `TIKHUB_API_KEY`; `JUSTONE_API_KEY` enables direct reads, trends and the explicit Just One search route. Check the requested route even when overall readiness is partial. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness.
 
 `provider: "auto"` selects TikHub, the primary backend. `provider: "justone"` is an explicit credential-gated fallback through Just One API; its cross-platform search can be cached or incomplete for uncommon terms. It uses the official GET/query-token contract, never automatic failover. Initial requests require `justone_start` and `justone_end` in `yyyy-MM-dd HH:mm:ss` format: the provider's prose requires them despite optional OpenAPI flags. Keep the caller's intended date window explicit; do not invent an all-time boundary. Common sort/time intent and platform-specific verticals are unsupported by Just One; only those explicit date boundaries apply. A missing `JUSTONE_API_KEY` makes this backend unavailable, not an empty search.
 
-## Start with the focused slice
+## Inspect a specific item or trend
+
+Each of these is a paid Just One request with unknown cost. Never silently switch providers or fetch extra pages. Prefer the saved original when available.
+
+- For known links use `china_social_read` with `{platform, target}`. WeChat takes a public article URL on mp.weixin.qq.com. Zhihu accepts column articles. Bilibili takes a BV identifier. Other supported targets include Xiaohongshu notes, Douyin/Kuaishou videos and Weibo posts. Inspect excerpt limits and verify the returned identity. Video metadata alone cannot establish what a video shows. Preserve original text alongside any translation.
+- For a Douyin trend, use `china_social_trends` with `{"platform":"douyin","keywords":["机械键盘","客制化键盘"],"since":"2026-11-01","until":"2026-11-07"}`. Use one to five distinct terms. Dates are inclusive in China. The response previews the latest 30 points per term. Check missing terms, expected day counts and publication lag before comparing equal windows.
+- Baidu uses `{"platform":"baidu","keywords":["机械键盘"],"date":"2026-11-07","device":"ALL"}` for one past day nationwide. Report index units separately from Douyin. Neither index counts actual queries.
+- WeChat uses `{"platform":"wechat","range":"7d","limit":5}`. It ranks articles by performance relative to the account's usual audience. Windows are 3d, 7d or 30d. Pin the returned date and range if paging. A high multiple is a discovery lead. Verify the article, date and original publisher before relying on it.
+
+## Start a keyword search
 
 The default first call uses:
 
