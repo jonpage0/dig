@@ -43,7 +43,7 @@ export const xSource: SourcePlugin = defineSource({
   group: "social",
   label: "X",
   description:
-    "Posts and discourse: an evidence judge, a breadth finder, a post reader and a tracer, runnable independently",
+    "Find new posts and trends with x-breadth, evaluate claims with x-judge, verify posts with x-post and trace conversations with x-trace",
   skills: ["x-judge", "x-breadth", "x-post", "x-trace"],
   env: [
     "XAI_API_KEY",

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { GLYPHS } from "../../glyphs.ts";
 import { VERSION } from "../../version.ts";
 import { plural } from "../../ui/format.ts";
 import {
   libraryAtom,
+  libraryScopeAtom,
   liveProgressAtom,
   resultData,
   sseStatusAtom,
@@ -34,6 +35,12 @@ export function AppShell() {
   useDigSse();
 
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const setScope = useAtomSet(libraryScopeAtom);
+  useEffect(() => {
+    const detail = /^\/dig\/([^/]+)\/([^/]+)$/.exec(pathname);
+    if (detail) setScope(`${detail[1]}/${detail[2]}`);
+    else setScope(pathname === "/trail" ? "all" : "overview");
+  }, [pathname, setScope]);
   const libraryResult = useAtomValue(libraryAtom);
   const sseStatus = useAtomValue(sseStatusAtom);
   const live = useAtomValue(liveProgressAtom);

@@ -235,6 +235,23 @@ const runMigrations = Migrator.make({})({
         WHERE status IN ('pending_approval', 'dispatched')
       `;
     }),
+
+    "0005_library_inventory": Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE IF NOT EXISTS library_inventory (
+          path TEXT PRIMARY KEY,
+          fingerprint TEXT NOT NULL
+        )
+      `;
+      yield* sql`CREATE INDEX IF NOT EXISTS idx_library_session ON library_calls (project_folder, session_folder)`;
+      // Reconcile every pre-upgrade entry once, including any removed while offline.
+      yield* sql`
+        INSERT OR IGNORE INTO library_inventory
+        SELECT project_folder || '/digs/' || dig_id, '' FROM library_digs
+        UNION SELECT project_folder || '/sessions/' || session_folder, '' FROM library_calls
+      `;
+    }),
   }),
 });
 

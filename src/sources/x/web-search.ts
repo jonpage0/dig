@@ -35,7 +35,7 @@ const TRUNCATION_NOTE =
   "The complete response is this call's original response when raw retention is on; read it with library_read using the receipt's raw file.";
 const ZERO_NOTE = "List lines leave out counts of zero.";
 const SCOPE_NOTE =
-  "Google-indexed public X posts hydrated live (best for broad/historical discovery >24 h old). For last-24 h posts, exact X operators, counts or thread verification, use x_search_posts and x_post.";
+  "Google-indexed public X posts hydrated live. Indexing can lag. For recent posts, exact operators, volume or thread verification use x_search_posts, x_count_posts or x_post.";
 
 const SNOWFLAKE_EPOCH = 1288834974657n;
 const NUMERIC_ID = /^\d{1,19}$/;
@@ -296,8 +296,8 @@ export const XWebSearchSchema = Schema.Struct({
 export const xWebSearchAction = defineAction({
   name: "x_web_search",
   description:
-    "Search Google-indexed public X posts (>24 h old) via ScrapeCreators (/v1/twitter/search/posts), returning ~8-10 live-hydrated posts/page with metrics, views, bookmarks and Media: links (zero X API reads). " +
-    "Best for broad or historical topic discovery (>24 h old); recent (<24 h) posts, exact X search operators, counts and thread reads need x_search_posts and x_post. " +
+    "Find historical leads in Google-indexed public X posts via ScrapeCreators (indexing can lag). " +
+    "Returns about 8–10 live-hydrated posts per page with metrics and media links. Use x_search_posts for recent posts, x_count_posts for volume and x_post for threads. " +
     "One request per call; pass the returned cursor (pages 1-11) for the next page. Requires SCRAPECREATORS_API_KEY; 1 credit per request.",
   schema: XWebSearchSchema,
   billing: scrapecreatorsBilling,

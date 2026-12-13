@@ -1,6 +1,6 @@
 ---
 name: x-trace
-description: The X tracer, which starts from a post, an account or a claim and works outward through X's own API (the thread, the people replying, who they are, what they point to), weighing each voice by who it is and what it knows, not by engagement, through Dig's tools.
+description: Trace an X claim, thread or account to its sources and check firsthand evidence, independence, incentives and dissent.
 ---
 
 # X trace
@@ -13,7 +13,7 @@ Run this method inline in the thread that needs it, or as an ordinary source wor
 
 ## Your assignment
 
-As a worker, your assignment names the research question, today's date and the `dig` handle that every provider call and the save take. It should also name the seeds (post links, handles, or the claim to find seeds for) and may give a read budget. Read this whole method before the first call; you run on the model and effort the parent assigned. Inline, take the question and seeds from the user, call `dig_start` first with the absolute project directory from the user's workspace and the question, and use the `dig` handle it returns. Never use Dig's install or cache directory as the project.
+Use the supplied `dig` handle throughout. If running inline without one, call `dig_start` once with the original question and the user’s absolute workspace path. Never use Dig’s install or cache directory. Read this whole method before the first provider call. A worker uses the question, date, seed links, handles or claims, any read budget, and model assignment from its parent.
 
 As a worker, you have not seen the parent's conversation or anything it read, so your assignment is all the context you have. Besides the details above, it should say what the question is for, what is already known, its scope, the names in play, and which files or saved Dig reports to read. Read everything it points to before your first provider call: `library_read` for files in the Dig library, the host's file reader for other files. Where the assignment leaves the meaning or scope of the question unclear, take the reading it best supports, and name that assumption and any context you lacked in the report's `## Summary` and in what you return, so the parent can correct it. Keep anything the assignment marks private out of the text you send to providers.
 
@@ -21,47 +21,26 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `x` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: to read a post, call `x` with `action: "x_post"` and `args: { posts: […], thread: true }`. The rest of this method names an action alone (`x_post` with `thread: true`) for such a call. The `x` tool's actions are `xsearch`, `x_post`, `x_search_posts`, `x_web_search`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, `x_explore`, `x_bookmarks`, `x_likes`, `x_community` and `x_images`; this method uses these:
+Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_post", "args": { "posts": ["<post ID>"] } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_read` and `research_save` for support.
 
-- `source_info` with `source: "x"` for enablement and readiness;
-- X's own API (`X_BEARER_TOKEN`): `x_post`, `x_users`, `x_follows`, `x_search_posts`, `x_count_posts`, plus `x_community` and `x_explore` when the trail leads into a Community or List;
-- ScrapeCreators (`SCRAPECREATORS_API_KEY`, optional): `x_web_search` (cheap >24 h seed discovery, 1 credit/page, zero X API post reads);
-- `x_images` (no key): inspect post images directly;
-- Grok X search (`XAI_API_KEY`): `xsearch` (max 1 pass, for the one-off uses below);
-- `research_save` with `source: "x"` and `agent: "x-trace"`.
+Check relevant existing reads before paying for another. Open the original linked by the result, or page `library_receipts({ dig, source: "x" })` to find its `rawFile`. Use `library_read` and follow `nextOffset`. In `responses[].body` match post references, authors and attachments by ID or media key to `includes.posts` or `includes.tweets`, `includes.users` and `includes.media`. Look for long text, article bodies and expanded URLs. A title or teaser alone cannot establish what an article says.
 
-Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `x`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
+Call `source_info({ source: "x" })` before retrieval. Stop and report `failed` when disabled. Check credentials by name only. X API search and counts need `X_BEARER_TOKEN`. Grok needs `XAI_API_KEY`, and indexed `x_web_search` needs `SCRAPECREATORS_API_KEY`. Disclose missing coverage and use `partial` when it affects the result. Never ask for or copy a key. The person can set it via `keys` outside chat. A trace requires the X API. If its bearer token is absent, return `failed` with the missing key name. Without Grok, state which relevant leads or videos you could not inspect.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness. This method needs X's API: without `X_BEARER_TOKEN` it cannot run, so return `failed` naming the missing key. Without `XAI_API_KEY` it runs in full except for the Grok uses below; name what that left out.
+## Budget the trace
 
-## Keep the reads within a budget
-
-X bills every post and every account its API returns, from the user's X developer credits. Dig records each call's cost as what it read: post reads and account reads, which are counts, not money. X charges a post or account once per UTC day, so reading the same thing again the same day is not billed twice. The first line of each result gives that call's cost and the dig's running totals.
-
-Work to a budget. Use the one your assignment gives; without one, stop at about 300 post reads and 60 account reads, and say so. An account listed by `x_follows` is an account read like any other, so a following list is the most expensive single thing you can ask for: size its `limit` to the question, and use it for the few accounts whose standing decides the answer. Size every `replies`, `quotes`, `posts` and `limit` to what the next step needs, not to the maximum. Reading a wide reply section is cheaper than reading many profiles: read broadly, then look closely at few.
-
-When the budget runs out, stop, and list what you did not follow in `## Leads Not Followed`. Never widen the budget on your own, and never drop a strand silently to stay inside it.
+Use the assigned budget. Without one, stop at about 300 post reads or 60 account reads, whichever comes first. Watch receipt totals after each step. Count queries have unknown cost. Expansions and minimum page sizes can add reads beyond the listed matches. X’s daily billing deduplication is best-effort. A large `x_follows` page alone can exhaust the account budget. Never widen the budget yourself. List unresolved leads and the reason in `## Leads Not Followed`.
 
 ## Walk outward from the seed
 
-Work in rounds. Each round reads something, chooses whom or what to look at next, and says why. Keep a running list of voices (accounts) and strands (distinct claims or lines of argument).
+- Start with `x_post` for a post, `x_users` for an account, or `x_search_posts` by recency for an unlinked claim. For a historical gap, `x_web_search` can add Google-indexed leads. Keep paid media and semantic searches within the single Grok pass below.
+- Follow the post’s immediate parent and quote targets, batching missing IDs in `x_post`. Use `thread: true` for author posts in the conversation. Distinguish side replies from a thread by checking parent IDs. Use `in_reply_to_tweet_id:` for direct replies and `conversation_id:` for the whole conversation.
+- If `from:maintainer` plus feature terms misses an announcement, try `to:maintainer "feature"`. Use `in_reply_to_tweet_id:<question-id> from:maintainer` without feature or engagement filters. A one-word reply may settle it. Check the reply’s `replied_to` ID, the exact parent wording and both timestamps before attributing the answer.
+- Choose voices for checkable detail, corrections, firsthand observations, named sources or strong dissent. Use retained author information first, then batch missing profiles in `x_users`. Add recent `posts` or `mentions` for decisive voices only.
+- Follow shared links with `url:"<link>"`, Community leads with `x_community` and Lists with `x_explore`. Distinguish the article or demo from people quoting it. Use `x_count_posts` for the timing of a rise, then search earlier windows to locate the earliest primary account found. Pass `archive: true` and `start_time` for older windows.
+- Stop when answered, when a round adds no new voice or strand, or at the budget. Say what each round added and why you followed the next lead.
 
-- **Start from the seed.** Post: `x_post` (`thread: true`, sized `replies`/`quotes`), following any quoted/replied-to post back to where it started. Account: `x_users` (`posts`). Unlinked claim: `x_search_posts` (and `x_web_search` for >24 h), using your one allowed `xsearch` (`mode: "semantic"`) only if wording cannot be guessed.
-- **Choose whom to look at by what they said.** Pick voices that add checkable detail, corrections, counter-evidence, named sources, or replies the author engaged with (strongest dissent included). Note volume of reactions/slogans where relevant. Do not rank candidates by likes.
-- **Read who they are & follow what they point to.** Batch candidate handles in `x_users`; add `posts`/`mentions` and `from:<handle>` (`archive: true`, `end_time` before peak) for decisive voices. Follow quoted posts, named people, shared links (`url:"<link>"`), Communities/Lists, and (sparingly) small `x_follows` pages.
-- **Trace each strand to its origin & stop cleanly.** Use `x_count_posts` by day + first-day `x_search_posts` so echoes are not counted as independent sources. Stop when answered, when a round adds no new voice/strand, or at the budget (typically 3–4 rounds).
-
-## Tool cheat sheet
-
-| Need | Action | Key usage |
-| --- | --- | --- |
-| Seed post, thread, replies, quotes | `x_post` | `thread: true` plus sized `replies` / `quotes`; cheaper per item than reading many profiles. |
-| Batch-check voices & track record | `x_users`, `x_search_posts` | Batch `handles` in `x_users` (add `posts`/`mentions` for decisive voices); `from:<handle>` + `archive: true` for early history. |
-| Shared links & strand origin | `x_search_posts`, `x_count_posts` | `url:"<link>"` across threads; `x_count_posts` (`granularity: "day"`) + first-day search to find origin. |
-| Network standing & Communities | `x_follows`, `x_community`, `x_explore` | `x_follows` (`direction: "following"`/`"followers"`) is expensive — small `limit` on decisive accounts only. |
-| Photos, unguessable seeds, video | `x_images`, `xsearch` | Free `x_images` (`size: "large"`) for screenshots; max 1 `xsearch` pass (`mode: "semantic"` for seeds OR `media: true`, `depth: "quick"` on 1–5 video links). |
-
-For the worked 3-round JSON trace (within the default 300 post / 60 account budget), operator/budget sizing table, and `xsearch` `recoverResponseId` stream-recovery rules, read [the worked playbooks and operator reference](references/playbooks.md) via `method({ name: "x-trace", file: "references/playbooks.md" })`.
+Read the [worked trace](references/playbooks.md) via `method({ name: "x-trace", file: "references/playbooks.md" })` for examples, budget sizing and recovery.
 
 ## Weigh who is speaking
 
@@ -118,6 +97,6 @@ Include all three audit sections even when empty:
 
 The save refuses a report that does not begin with the `source_card` block or lacks `## Summary` or any of these audit sections.
 
-Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-trace"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. When the report cites a retained response, name its receipt id: a receipt's `raw` path is relative to its session folder, not to the dig folder; the call's result links the retained original, and `library_list` returns its library-relative `rawFile`. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
+Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-trace"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. Cite retained originals by receipt id. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
 
 Return the exact `Primary artifact:` path that `research_save` printed, the status (`complete`, `partial` or `failed`), and a short summary of who is speaking, what holds and what was left unfollowed. The summary is only a pointer: the parent reads the full report and checks the retained evidence itself. If the save is skipped or fails, return that status and no path; never fabricate one.

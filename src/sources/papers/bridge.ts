@@ -319,7 +319,7 @@ function contactValues(): string[] {
 export function callPaperBridge(
   command: readonly string[],
   signal: AbortSignal,
-  options?: { readonly timeoutMs?: number },
+  options?: { readonly timeoutMs?: number; readonly onAttempt?: () => void },
 ): Promise<BridgeRun> {
   const directory = resolveBridge();
   const uv = resolveUv();
@@ -366,6 +366,7 @@ export function callPaperBridge(
   childEnv.PAPER_SEARCH_MCP_SECTION_PDF_ROOT = paperLibraryDir();
 
   return new Promise((resolve, reject) => {
+    options?.onAttempt?.();
     const child = spawn(uv, ["run", "--no-sync", "--directory", directory, ...command], {
       cwd: directory,
       env: childEnv,
@@ -406,7 +407,7 @@ export function callPaperBridge(
  */
 export async function runPaperBridgeTool(
   cliArgs: readonly string[],
-  ctx: Pick<ActionContext, "signal" | "keep" | "progress">,
+  ctx: Pick<ActionContext, "signal" | "keep" | "progress" | "markProviderAttempt">,
   options?: { readonly label?: string; readonly progressMessage?: string; readonly timeoutMs?: number },
 ): Promise<string> {
   const label = options?.label ?? `paper-search ${cliArgs[0] ?? "run"}`;
@@ -417,6 +418,7 @@ export async function runPaperBridgeTool(
     message: options?.progressMessage ?? `Running ${label}...`,
   });
   const { stdout, stderr, exitCode, timedOut } = await callPaperBridge(["paper-search", ...cliArgs], ctx.signal, {
+    onAttempt: ctx.markProviderAttempt,
     timeoutMs,
   });
   const out = stdout.trim();

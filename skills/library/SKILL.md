@@ -1,6 +1,6 @@
 ---
 name: library
-description: Find and reuse past digs in the native Dig library through Dig's library_list, library_read and library_search tools, and recommend reusing them or refreshing with a new dig, without running any live source.
+description: Find and reuse saved Dig research, reports and original responses without running a live source.
 ---
 
 # Dig library
@@ -11,14 +11,17 @@ Use only this `dig` MCP server's tools. The native library is the one `source_in
 
 ## Find past digs
 
-Three read-only tools cover the library: these two, and `library_search` (below, under **Search inside saved research**):
+Start with compact discovery and open the relevant work.
 
-- `library_list` with optional `project` (the absolute project directory), `source` (a source id such as `x`, `papers` or `hackernews`), `query`, `offset` (default 0) and `limit` (default 20, at most 100). It returns one card per dig with its original question, status, report and answer files, the sources and methods that saved reports, and its provider calls with status, cost and a `rawFile` reference, plus completed retrievals that no saved report or answer has claimed yet. It is bounded discovery: page with `offset` while more results may exist. `query` matches dig titles and report `## Summary` snippets only, not full report text.
-- `library_read` with `file` (a library-relative reference from `library_list`, or an absolute path inside the active library), `offset` and `limit`. It is bounded too: follow `nextOffset` until it is null to read a whole file.
+- `library_list({ compact: true })` returns questions, handles, dates, summaries, sources, statuses and counts. Filter with `project`, `source` or `query` (titles and current report summaries). Page with `offset` and `limit` (default 20, maximum 100), following `nextOffset` for questions and `nextLiveOffset` for unclaimed activity. Omitting `compact` returns full cards with receipts.
+- `library_search` searches complete reports and answers as described below.
+- `library_detail({ dig })` gives one dig’s current reports, corrections, follow-up excerpts, answer path and total cost. Use the whole handle returned by `library_list`. A superseded report remains available as history.
+- `library_receipts({ dig })` returns paged `calls` in time order. Filter with `id`, `source`, `tool` or `status`. Follow `nextOffset`. This also works for retrievals saved without a report.
+- `library_read` takes a library-relative `file` or an absolute path inside the active library. Start at offset 0 and follow `nextOffset` until null.
 
 Pass `project` to stay within the current project; omit it to look across projects.
 
-Query the question's key terms and their synonyms separately, and list by the likely source. A hit only locates a candidate, and a miss is not proof that no report mentions the term, because `query` sees only titles and summary snippets; use `library_search` to search full report and answer bodies. For the three to six best candidates, read each relevant report in full with `library_read`, from offset 0 until `nextOffset` is null. A card's snippet or summary is never a substitute for the report. Check a load-bearing claim against its call before you lean on it: the card's `calls[]` gives each call's status and cost, and its `rawFile` reads the provider's retained response.
+Query key terms and synonyms separately, then try the likely source. Read relevant reports in full. Check each load-bearing claim against its call’s status and retained original using `library_read({ file: call.rawFile })`. A missing original is a gap. A search miss says little about material outside the search scope.
 
 If the bounded candidate list is burdensome to compare, return its IDs, snippets and original references so the initiating thread can choose the separate `evidence-rank` helper. This read-only library method does not call that paid provider. Ranking only the candidates found cannot recover a report the queries missed, and an absent snippet fact does not establish absence from the report. The initiating thread still reads relied-on reports in full and checks important originals; a few obvious candidates need no ranking call.
 

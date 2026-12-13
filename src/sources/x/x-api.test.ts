@@ -440,6 +440,123 @@ describe("x SourcePlugin & X API actions", () => {
     );
   });
 
+  it("reports the sample separately from expansions and exposes Articles and reply context", async () => {
+    const { calls, layer } = makeLayers(() => json({
+      data: [
+        { id: "20", text: "https://t.co/example", author_id: "a", conversation_id: "20",
+          created_at: "2025-01-02T05:30:00Z",
+          article: { title: "Page references", plain_text: "Coordinate tests. " + "body ".repeat(200),
+            entities: { urls: [
+              { text: "https://example.org/docs" }, { text: "https://example.org/docs#a" },
+              { text: "https://example.org/docs#b" }, { text: "https://example.org/code" },
+            ] } } },
+        { id: "21", text: "Yes.", author_id: "b", conversation_id: "10",
+          created_at: "2025-01-02T05:00:00Z", referenced_tweets: [{ id: "10", type: "replied_to" }] },
+        { id: "22", text: "Extra row" },
+      ],
+      includes: { posts: [{ id: "10", text: "Does the reader support coordinates?" }] },
+    }));
+    const result = await Effect.runPromise(
+      executeAction(xSearchPostsAction, { query: "reader", limit: 2 }, makeCtx()).pipe(Effect.provide(layer)),
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url.searchParams.get("max_results"), "10");
+    assert.equal(result.details?.more, true);
+    assert.equal(result.details?.returned, 2);
+    assert.deepEqual(result.details?.reads, { primary: 3, expanded: 1 });
+    assert.deepEqual(result.details?.sample, {
+      authorIds: 2, conversationIds: 2, replies: 1, quotes: 0, reposts: 0,
+      oldest: "2025-01-02T05:00:00.000Z", newest: "2025-01-02T05:30:00.000Z",
+    });
+    assert.match(result.text, /X Article: Page references/);
+    assert.match(result.text, /Coordinate tests/);
+    assert.match(result.text, /example.org\/code/);
+    assert.match(result.text, /> Does the reader support coordinates/);
+    assert.doesNotMatch(result.text, /Extra row/);
+    assert.deepEqual(result.details?.cost, [{ amount: 4, unit: POST_READS }]);
+  });
+
+  it("rejects web-only operators and bad windows while allowing quoted text and links", async () => {
+    const { calls, layer } = makeLayers(() => json({ data: [] }));
+    const search = (query: string, end_time?: string) => Effect.runPromise(
+      executeAction(xSearchPostsAction, { query, end_time }, makeCtx()).pipe(Effect.provide(layer)),
+    );
+    for (const example of ["test since:2020-01-01", "test until:2022-01-01", "(min_faves:5 OR min_retweets:4)"]) {
+      const result = await search(example);
+      assert.equal(result.status, "failed");
+      assert.deepEqual(result.details?.cost, []);
+      assert.match(result.text, /No request was sent/);
+    }
+    assert.equal((await search("test", "2026-02-30T00:00:00Z")).status, "failed");
+    assert.equal(calls.length, 0);
+    const literal = '"use since: or until:" url:"https://example.org/min_faves:1"';
+    assert.equal((await search(literal)).status, "empty");
+    assert.equal(calls[0].url.searchParams.get("query"), literal);
+  });
+
+  it("keeps every permalink when long notes overflow, and stops at repeated cursors", async () => {
+    const notes = Array.from({ length: 30 }, (_, i) => ({
+      id: String(200 + i), text: "...", note_post: { text: "Long note ".repeat(350) },
+    }));
+    const { layer, calls } = makeLayers(() => json({ data: notes, meta: { next_token: "loop" } }));
+    const result = await Effect.runPromise(
+      executeAction(xSearchPostsAction, { query: "note", limit: 40 }, makeCtx()).pipe(Effect.provide(layer)),
+    );
+    assert.equal(result.status, "partial");
+    assert.equal(calls.length, 2);
+    assert.equal(result.details?.returned, 30);
+    assert.deepEqual(result.details?.reads, { primary: 60, expanded: 0 });
+    assert.match(result.text, /repeated a page cursor/);
+    assert.match(result.text, /excerpted/);
+    for (const { id } of notes) assert.ok(result.text.includes(`/status/${id}`));
+    assert.ok(result.text.length <= 60_000);
+  });
+
+  it("labels actual parents rather than attributing an entire conversation to a reply", async () => {
+    const id = "1900000000000000002";
+    const root = "1900000000000000001";
+    const { layer } = makeLayers((url) => url.pathname === "/2/tweets"
+      ? json({ data: [{ id, text: "Seed", author_id: "u1", conversation_id: root }] })
+      : json({ data: [
+          { id: "30", text: "Answer", referenced_posts: [{ type: "replied_to", id }] },
+          { id: "31", text: "Sibling", referenced_tweets: [{ type: "replied_to", id: root }] },
+          { id: "32", text: "Missing parent" },
+        ] }));
+    const result = await Effect.runPromise(
+      executeAction(xPostAction, { posts: [id], replies: 3 }, makeCtx()).pipe(Effect.provide(layer)),
+    );
+    assert.match(result.text, /1 verified direct reply to/);
+    assert.match(result.text, /Other conversation reply/);
+    assert.match(result.text, /Parent unknown/);
+    assert.ok(result.text.includes("in_reply_to_tweet_id:" + id));
+  });
+
+  it("distinguishes malformed success responses from zero results and counts article-only matches", async () => {
+    for (const body of [{ meta: { result_count: 5 } }, { data: "invalid" }, { data: [{}] }]) {
+      const { layer } = makeLayers(() => json(body));
+      for (const request of [
+        executeAction(xSearchPostsAction, { query: "example" }, makeCtx()),
+        executeAction(xExploreAction, { kind: "trends" }, makeCtx()),
+      ]) {
+        const out = await Effect.runPromise(request.pipe(Effect.provide(layer)));
+        assert.equal(out.status, "failed");
+        assert.equal(out.details?.cost, null);
+      }
+    }
+    const zero = makeLayers(() => json({ meta: { result_count: 0 } }));
+    const empty = await Effect.runPromise(
+      executeAction(xSearchPostsAction, { query: "nothing" }, makeCtx()).pipe(Effect.provide(zero.layer)),
+    );
+    assert.equal(empty.status, "empty");
+    assert.deepEqual(empty.details?.cost, []);
+    const article = makeLayers(() => json({ data: [{ id: "42", article: { title: "News" } }] }));
+    const match = await Effect.runPromise(
+      executeAction(xSearchPostsAction, { query: "news" }, makeCtx()).pipe(Effect.provide(article.layer)),
+    );
+    assert.match(match.text, /X Article: News/);
+    assert.deepEqual(match.details?.cost, [{ amount: 1, unit: POST_READS }]);
+  });
+
   it("never retries PaidHttp transport failures on X API calls", async () => {
     const { calls, layer } = makeLayers(() => new Error("network unreachable"));
     const res = await Effect.runPromise(

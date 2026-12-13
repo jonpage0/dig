@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Context, Effect, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -7,6 +7,7 @@ import { ANSWER_STATUSES, digWord, type AnswerStatus } from "../status.ts";
 import { ConfigService, type DigConfig } from "./config.ts";
 import { costSummary, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "./cost.ts";
 import { LibraryError, RefusalError } from "./errors.ts";
+import { archiveChanges, type ArchiveChange } from "./library-inventory.ts";
 import { frontMatter, reportParts } from "./markdown.ts";
 import type { RetainedResponse } from "./http.ts";
 import type { SourcePlugin } from "./plugin.ts";
@@ -45,6 +46,32 @@ const isValidReportName = (name: unknown): name is string =>
   typeof name === "string" &&
   /^[a-z0-9][a-z0-9-]*\.md$/.test(name) &&
   !["dig.md", "answer.md"].includes(name);
+
+/** Only an explicit, complete correction chain in the same dig can hide a report. */
+export function reportCorrections(reports: readonly { file: string; supersedes: string | null }[]) {
+  const byFile = new Map(reports.map((report) => [report.file, report]));
+  const superseded = new Set<string>();
+  const invalid = new Set<string>();
+  for (const report of reports) {
+    if (!report.supersedes) continue;
+    const chain = new Set<string>();
+    let current = report;
+    while (current.supersedes) {
+      const name = current.supersedes;
+      const target = isValidReportName(name) ? byFile.get(`${dirname(report.file)}/${name}`) : undefined;
+      if (!target || target === report || chain.has(target.file)) {
+        invalid.add(report.file);
+        break;
+      }
+      chain.add(target.file);
+      current = target;
+    }
+    if (!invalid.has(report.file)) {
+      for (const previous of chain) superseded.add(previous);
+    }
+  }
+  return { superseded, invalid };
+}
 
 export function safeSegment(value: unknown, fallback: string): string {
   const cleaned =
@@ -268,11 +295,41 @@ export interface Receipt extends ReceiptCost {
   readonly args?: Record<string, unknown>;
 }
 
+/** Keep legacy session logs readable even when individual rows are incomplete. */
+function* parseReceipts(log: string): Generator<Receipt> {
+  for (const line of log.split("\n")) {
+    if (!line.trim()) continue;
+    let row: Partial<Receipt>;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof row?.id !== "string" || typeof row.tool !== "string") continue;
+    yield {
+      id: row.id,
+      tool: row.tool,
+      source: typeof row.source === "string" ? row.source : "unknown",
+      status: typeof row.status === "string" ? row.status : "unknown",
+      at: typeof row.at === "string" ? row.at : new Date(0).toISOString(),
+      ms: typeof row.ms === "number" ? Math.round(row.ms) : 0,
+      dig: typeof row.dig === "string" ? row.dig : undefined,
+      raw: typeof row.raw === "string" ? row.raw : undefined,
+      error: typeof row.error === "string" ? row.error : undefined,
+      attempts: typeof row.attempts === "number" ? row.attempts : undefined,
+      args: row.args,
+      cost: row.cost ?? null,
+      knownCost: row.knownCost,
+    };
+  }
+}
+
 export interface ReportDetail {
   readonly file: string;
   readonly source: string | null;
   readonly method: string | null;
   readonly supersedes: string | null;
+  readonly superseded: boolean;
   readonly summary: string;
   readonly at: string | null;
   readonly status: string | null;
@@ -298,12 +355,40 @@ export interface LibraryDigItem {
   readonly files: readonly string[];
   readonly reports: readonly string[];
   readonly reportDetails: readonly ReportDetail[];
+  readonly callCount: number;
+  readonly callSources: readonly string[];
   readonly calls: readonly Receipt[];
 }
 
 export interface LibraryListing {
   readonly items: readonly LibraryDigItem[];
   readonly live: readonly (Receipt & { readonly projectFolder: string })[];
+}
+
+interface ListingOptions {
+  readonly dig?: string;
+  readonly compact?: boolean;
+}
+
+export async function filterLibrary(
+  listing: LibraryListing,
+  options: { project?: string; source?: string; query?: string },
+): Promise<LibraryListing> {
+  const matcher = options.project ? await createProjectMatcher(options.project) : null;
+  const needle = options.query?.toLowerCase();
+  const items: LibraryDigItem[] = [];
+  for (const item of listing.items) {
+    if (matcher && !(await matcher.matchesProject(item.project))) continue;
+    if (options.source && !item.sources.includes(options.source) && !item.callSources.includes(options.source)) continue;
+    if (needle) {
+      const summaries = item.reportDetails.filter((report) => !report.superseded).map((report) => report.summary);
+      if (![item.title, item.snippet, ...summaries].join("\n").toLowerCase().includes(needle)) continue;
+    }
+    items.push(item);
+  }
+  const live = listing.live.filter((call) =>
+    (!matcher || matcher.matchesFolder(call.projectFolder)) && (!options.source || call.source === options.source));
+  return { items, live };
 }
 
 export interface ToolHistoryRow {
@@ -413,7 +498,7 @@ export interface LibraryServiceShape {
     readonly callId?: string;
   }) => Effect.Effect<Receipt, LibraryError>;
   readonly syncIndex: () => Effect.Effect<void, LibraryError>;
-  readonly listLibrary: () => Effect.Effect<LibraryListing, LibraryError>;
+  readonly listLibrary: (options?: ListingOptions) => Effect.Effect<LibraryListing, LibraryError>;
   readonly readDigCalls: (dig: ResolvedDig) => Effect.Effect<readonly Receipt[], LibraryError>;
   readonly digSpend: (dig: ResolvedDig) => Effect.Effect<CostSummary & { readonly calls: number }, LibraryError>;
   readonly toolHistory: (days?: number) => Effect.Effect<readonly ToolHistoryRow[], LibraryError>;
@@ -533,302 +618,159 @@ export function makeLibraryLayer(
           return { handle: `${folder}/${dig}`, project: resolve(project), dig, folder, path };
         });
 
-      /**
-       * Walk `<library>` on disk and reconcile SQLite index tables (`library_digs`,
-       * `library_reports`, `library_calls`). Safe to call repeatedly; rebuilds completely
-       * if `dig.sqlite` was deleted or files were synced from another machine.
-       */
-      const syncIndex = (): Effect.Effect<void, LibraryError> =>
+      const readIndexedDig = async (library: string, unit: ArchiveChange) => {
+        const [projectFolder, , digId] = unit.path.split("/");
+        const digHandle = `${projectFolder}/${digId}`;
+        const folder = await contained(library, join(library, unit.path));
+        const digMd = await contained(library, join(folder, "dig.md"));
+        const meta = frontMatter(await readFile(digMd, "utf8")).meta;
+        const project = typeof meta.project === "string" ? resolve(meta.project) : projectFolder;
+        const question = typeof meta.question === "string" ? meta.question : digId;
+        const mode = typeof meta.mode === "string" ? meta.mode : "composed";
+
+        const readDocument = async (name: string) => {
+          const file = `${unit.path}/${name}`;
+          const target = await contained(library, join(folder, name));
+          const st = await stat(target);
+          const text = await readFile(target, "utf8");
+          const { meta: head, body } = frontMatter(text);
+          const parts = reportParts(body);
+          const answer = name === "answer.md";
+          const heading = parts.headings.find((h) => h.depth === 1)?.text;
+          const title = answer ? heading ?? question : typeof head.title === "string" ? head.title : heading ?? name;
+          const status = answer ? head.status : parts.card?.fields?.status;
+          const at = answer ? head.finished_at : head.generated_at;
+          return {
+            file, name, title, digHandle, project, digId,
+            kind: answer ? "answer" : "report",
+            source: !answer && typeof head.source === "string" ? head.source : null,
+            method: !answer && typeof head.agent === "string" ? head.agent : null,
+            topic: !answer && typeof head.topic === "string" ? head.topic : null,
+            summary: (answer ? body : parts.summary).trim().slice(0, 280),
+            supersedes: !answer && typeof head.supersedes === "string" ? head.supersedes : null,
+            runStatus: typeof status === "string" ? status : null,
+            at: typeof at === "string" ? at : null,
+            sha256: createHash("sha256").update(text).digest("hex"),
+            mtimeMs: st.mtimeMs,
+            size: st.size,
+          };
+        };
+        const docs = await Promise.all(unit.files.filter((name) => name !== "dig.md").map(readDocument));
+        const answer = docs.find((doc) => doc.kind === "answer");
+        const reports = docs.filter((doc) => doc.kind === "report").sort(
+          (a, b) => (a.at ? Date.parse(a.at) : 0) - (b.at ? Date.parse(b.at) : 0) ||
+            a.name.localeCompare(b.name, undefined, { numeric: true }),
+        );
+        const { superseded } = reportCorrections(reports);
+        const active = reports.filter((report) => !superseded.has(report.file));
+        const answerFile = answer?.file ?? null;
+        const files = [`${unit.path}/dig.md`, ...reports.map((r) => r.file)];
+        if (answerFile) files.push(answerFile);
+        const dig = {
+          digHandle, projectFolder, digId, project, mode, answerFile,
+          title: question,
+          displayTitle: displayTitle(question, mode, active, answer?.title, sourceLabels),
+          snippet: active[0]?.summary || answer?.summary || "Research started; no report saved yet.",
+          status: digWord(answer?.runStatus, { answer: answerFile, reports: active.length }),
+          sessionId: typeof meta.session === "string" ? meta.session : null,
+          startedAt: typeof meta.started_at === "string" ? meta.started_at : null,
+          finishedAt: answer?.at ?? null,
+          plannedJson: JSON.stringify(Array.isArray(meta.planned) ? meta.planned : []),
+          refreshes: typeof meta.refreshes === "string" ? meta.refreshes : null,
+          sourcesJson: JSON.stringify([...new Set(active.map((r) => r.source).filter(Boolean))]),
+          methodsJson: JSON.stringify([...new Set(active.map((r) => r.method).filter(Boolean))]),
+          filesJson: JSON.stringify(files),
+          reportsJson: JSON.stringify(active.map((r) => r.file)),
+          mtimeMs: (await stat(digMd)).mtimeMs,
+        };
+        return { dig, docs, superseded };
+      };
+
+      const indexReceipt = (folder: string, session: string, receipt: Receipt) => sql`
+        INSERT OR REPLACE INTO library_calls (
+          receipt_id, project_folder, session_folder, dig_handle, dig_id, source,
+          tool, status, at, ms, cost_json, known_cost_json, raw_file, error, args_json, attempts
+        ) VALUES (
+          ${receipt.id}, ${folder}, ${session},
+          ${receipt.dig ? `${folder}/${receipt.dig}` : null}, ${receipt.dig ?? null},
+          ${receipt.source}, ${receipt.tool}, ${receipt.status}, ${receipt.at}, ${receipt.ms},
+          ${receipt.cost === null ? null : JSON.stringify(receipt.cost)},
+          ${receipt.knownCost ? JSON.stringify(receipt.knownCost) : null},
+          ${receipt.raw ?? null}, ${receipt.error ?? null}, ${JSON.stringify(receipt.args ?? {})}, ${receipt.attempts ?? null}
+        )
+      `;
+
+      const indexChange = (library: string, unit: ArchiveChange) => Effect.gen(function* () {
+        const [folder, section, id] = unit.path.split("/");
+        if (section === "sessions") {
+          yield* sql`DELETE FROM library_calls WHERE project_folder = ${folder} AND session_folder = ${id}`;
+          if (unit.fingerprint) {
+            const log = yield* Effect.tryPromise(async () =>
+              readFile(await contained(library, join(library, unit.path, "calls.jsonl")), "utf8"),
+            );
+            for (const receipt of parseReceipts(log)) yield* indexReceipt(folder, id, receipt);
+          }
+        } else {
+          const handle = `${folder}/${id}`;
+          yield* sql`DELETE FROM library_digs WHERE dig_handle = ${handle}`;
+          yield* sql`DELETE FROM library_reports WHERE dig_handle = ${handle}`;
+          if (unit.fingerprint) {
+            const { dig: d, docs, superseded } = yield* Effect.tryPromise(() => readIndexedDig(library, unit));
+            yield* sql`
+              INSERT INTO library_digs (
+                dig_handle, project_folder, dig_id, project, title, display_title, snippet,
+                mode, status, session_id, started_at, finished_at, answer_file, planned_json,
+                refreshes, sources_json, methods_json, files_json, reports_json, mtime_ms
+              ) VALUES (
+                ${d.digHandle}, ${d.projectFolder}, ${d.digId},
+                ${d.project}, ${d.title}, ${d.displayTitle},
+                ${d.snippet}, ${d.mode}, ${d.status},
+                ${d.sessionId}, ${d.startedAt},
+                ${d.finishedAt}, ${d.answerFile},
+                ${d.plannedJson}, ${d.refreshes},
+                ${d.sourcesJson}, ${d.methodsJson},
+                ${d.filesJson}, ${d.reportsJson}, ${d.mtimeMs}
+              )
+            `;
+            for (const r of docs) {
+              yield* sql`
+                INSERT INTO library_reports (
+                  file, dig_handle, project, dig_id, kind, source, method, title, topic,
+                  summary, supersedes, superseded, run_status, at, sha256, mtime_ms, size_bytes
+                ) VALUES (
+                  ${r.file}, ${r.digHandle}, ${r.project},
+                  ${r.digId}, ${r.kind}, ${r.source},
+                  ${r.method}, ${r.title}, ${r.topic},
+                  ${r.summary}, ${r.supersedes}, ${superseded.has(r.file) ? 1 : 0},
+                  ${r.runStatus}, ${r.at},
+                  ${r.sha256}, ${r.mtimeMs}, ${r.size}
+                )
+              `;
+            }
+          }
+        }
+        if (unit.fingerprint) {
+          yield* sql`INSERT OR REPLACE INTO library_inventory (path, fingerprint) VALUES (${unit.path}, ${unit.fingerprint})`;
+        } else {
+          yield* sql`DELETE FROM library_inventory WHERE path = ${unit.path}`;
+        }
+      });
+
+      // A short scoped sync follows each save. A full inventory also reconciles
+      // external edits/removals. Serialize scan and publication with other index writers.
+      const syncIndex = (target?: string): Effect.Effect<void, LibraryError> =>
         Effect.gen(function* () {
           const c = yield* loadCfg();
-          const scanned = yield* Effect.tryPromise({
-            try: async () => {
-              let projects;
-              try {
-                projects = await readdir(c.library, { withFileTypes: true });
-              } catch (e) {
-                if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException)?.code ?? "")) {
-                  return { digs: [], reports: [], calls: [] };
-                }
-                throw e;
-              }
-              const digs: Array<Record<string, unknown>> = [];
-              const reports: Array<Record<string, unknown>> = [];
-              const calls: Array<Record<string, unknown>> = [];
-
-              for (const proj of projects) {
-                if (!proj.isDirectory() || proj.isSymbolicLink()) continue;
-                const digsDir = join(c.library, proj.name, "digs");
-                let digEntries: import("node:fs").Dirent[] = [];
-                try {
-                  digEntries = await readdir(await contained(c.library, digsDir), { withFileTypes: true });
-                } catch {
-                  digEntries = [];
-                }
-
-                for (const d of digEntries) {
-                  if (!d.isDirectory() || d.isSymbolicLink()) continue;
-                  const prefix = `${proj.name}/digs/${d.name}`;
-                  let folder: string;
-                  let digMdText: string;
-                  let digMdStat;
-                  try {
-                    folder = await contained(c.library, join(c.library, prefix));
-                    const digMdPath = await contained(c.library, join(folder, "dig.md"));
-                    digMdStat = await stat(digMdPath);
-                    digMdText = await readFile(digMdPath, "utf8");
-                  } catch {
-                    continue;
-                  }
-                  const meta = frontMatter(digMdText).meta;
-                  const projectPath = typeof meta.project === "string" ? resolve(meta.project) : proj.name;
-                  const digHandle = `${proj.name}/${d.name}`;
-                  const mdNames = (await readdir(folder)).filter((f) => f.endsWith(".md")).sort();
-
-                  const parsedReports: Array<{
-                    name: string;
-                    file: string;
-                    source: string | null;
-                    method: string | null;
-                    title: string;
-                    topic: string | null;
-                    summary: string;
-                    supersedes: string | null;
-                    runStatus: string | null;
-                    at: string | null;
-                    sha256: string;
-                    mtimeMs: number;
-                    size: number;
-                  }> = [];
-
-                  for (const name of mdNames.filter((n) => n !== "dig.md" && n !== "answer.md")) {
-                    try {
-                      const fPath = await contained(c.library, join(folder, name));
-                      const st = await stat(fPath);
-                      const text = await readFile(fPath, "utf8");
-                      const { meta: rMeta, body } = frontMatter(text);
-                      const parts = reportParts(body);
-                      const rTitle =
-                        typeof rMeta.title === "string"
-                          ? rMeta.title
-                          : parts.headings.find((h) => h.depth === 1)?.text ?? name;
-                      const entry = {
-                        name,
-                        file: `${prefix}/${name}`,
-                        source: typeof rMeta.source === "string" ? rMeta.source : null,
-                        method: typeof rMeta.agent === "string" ? rMeta.agent : null,
-                        title: rTitle,
-                        topic: typeof rMeta.topic === "string" ? rMeta.topic : null,
-                        summary: parts.summary.trim().slice(0, 280),
-                        supersedes: typeof rMeta.supersedes === "string" ? rMeta.supersedes : null,
-                        runStatus: typeof parts.card?.fields?.status === "string" ? parts.card.fields.status : null,
-                        at: typeof rMeta.generated_at === "string" ? rMeta.generated_at : null,
-                        sha256: createHash("sha256").update(text).digest("hex"),
-                        mtimeMs: st.mtimeMs,
-                        size: st.size,
-                      };
-                      parsedReports.push(entry);
-                      reports.push({ ...entry, digHandle, project: projectPath, digId: d.name, kind: "report" });
-                    } catch {
-                      // Skip unreadable report file during index sync
-                    }
-                  }
-
-                  parsedReports.sort(
-                    (a, b) =>
-                      (a.at ? Date.parse(a.at) : 0) - (b.at ? Date.parse(b.at) : 0) ||
-                      a.name.localeCompare(b.name, undefined, { numeric: true }),
-                  );
-
-                  let answerFile: string | null = null;
-                  let answerMeta: Record<string, unknown> = {};
-                  let answerSnippet = "";
-                  let answerTitle: string | undefined;
-                  if (mdNames.includes("answer.md")) {
-                    try {
-                      const aPath = await contained(c.library, join(folder, "answer.md"));
-                      const st = await stat(aPath);
-                      const text = await readFile(aPath, "utf8");
-                      const parsed = frontMatter(text);
-                      answerFile = `${prefix}/answer.md`;
-                      answerMeta = parsed.meta;
-                      answerSnippet = parsed.body.trim().slice(0, 280);
-                      answerTitle = reportParts(parsed.body).headings.find((h) => h.depth === 1)?.text;
-                      reports.push({
-                        file: answerFile,
-                        digHandle,
-                        project: projectPath,
-                        digId: d.name,
-                        kind: "answer",
-                        source: null,
-                        method: null,
-                        title: answerTitle ?? String(meta.question ?? d.name),
-                        topic: null,
-                        summary: answerSnippet,
-                        supersedes: null,
-                        runStatus: typeof answerMeta.status === "string" ? answerMeta.status : null,
-                        at: typeof answerMeta.finished_at === "string" ? answerMeta.finished_at : null,
-                        sha256: createHash("sha256").update(text).digest("hex"),
-                        mtimeMs: st.mtimeMs,
-                        size: st.size,
-                      });
-                    } catch {
-                      // Ignore unreadable answer
-                    }
-                  }
-
-                  const question = typeof meta.question === "string" ? meta.question : d.name;
-                  const mode = typeof meta.mode === "string" ? meta.mode : "composed";
-                  const snippet =
-                    parsedReports[0]?.summary || (answerFile ? answerSnippet : "Research started; no report saved yet.");
-                  const files = [
-                    "dig.md",
-                    ...parsedReports.map((r) => r.name),
-                    ...(answerFile ? ["answer.md"] : []),
-                  ].map((f) => `${prefix}/${f}`);
-
-                  digs.push({
-                    digHandle,
-                    projectFolder: proj.name,
-                    digId: d.name,
-                    project: projectPath,
-                    title: question,
-                    displayTitle: displayTitle(question, mode, parsedReports, answerTitle, sourceLabels),
-                    snippet,
-                    mode,
-                    status: digWord(answerMeta.status, { answer: answerFile, reports: parsedReports.length }),
-                    sessionId: typeof meta.session === "string" ? meta.session : null,
-                    startedAt: typeof meta.started_at === "string" ? meta.started_at : null,
-                    finishedAt: typeof answerMeta.finished_at === "string" ? answerMeta.finished_at : null,
-                    answerFile,
-                    plannedJson: JSON.stringify(Array.isArray(meta.planned) ? meta.planned : []),
-                    refreshes: typeof meta.refreshes === "string" ? meta.refreshes : null,
-                    sourcesJson: JSON.stringify([...new Set(parsedReports.map((r) => r.source).filter(Boolean))]),
-                    methodsJson: JSON.stringify([...new Set(parsedReports.map((r) => r.method).filter(Boolean))]),
-                    filesJson: JSON.stringify(files),
-                    reportsJson: JSON.stringify(parsedReports.map((r) => r.file)),
-                    mtimeMs: digMdStat.mtimeMs,
-                  });
-                }
-
-                // Sessions / receipts
-                const sessionsDir = join(c.library, proj.name, "sessions");
-                let sessionEntries: import("node:fs").Dirent[] = [];
-                try {
-                  sessionEntries = await readdir(await contained(c.library, sessionsDir), { withFileTypes: true });
-                } catch {
-                  sessionEntries = [];
-                }
-                for (const s of sessionEntries) {
-                  if (!s.isDirectory() || s.isSymbolicLink()) continue;
-                  try {
-                    const callsFile = await contained(c.library, join(sessionsDir, s.name, "calls.jsonl"));
-                    const text = await readFile(callsFile, "utf8");
-                    for (const line of text.split("\n")) {
-                      if (!line.trim()) continue;
-                      let parsed: Record<string, unknown>;
-                      try {
-                        parsed = JSON.parse(line) as Record<string, unknown>;
-                      } catch {
-                        continue;
-                      }
-                      if (typeof parsed.id !== "string" || typeof parsed.tool !== "string") continue;
-                      const digId = typeof parsed.dig === "string" ? parsed.dig : null;
-                      calls.push({
-                        receiptId: parsed.id,
-                        projectFolder: proj.name,
-                        sessionFolder: s.name,
-                        digHandle: digId ? `${proj.name}/${digId}` : null,
-                        digId,
-                        source: typeof parsed.source === "string" ? parsed.source : "unknown",
-                        tool: parsed.tool,
-                        status: typeof parsed.status === "string" ? parsed.status : "unknown",
-                        at: typeof parsed.at === "string" ? parsed.at : new Date(0).toISOString(),
-                        ms: typeof parsed.ms === "number" ? Math.round(parsed.ms) : 0,
-                        costJson: parsed.cost === undefined ? null : JSON.stringify(parsed.cost),
-                        knownCostJson: parsed.knownCost === undefined ? null : JSON.stringify(parsed.knownCost),
-                        rawFile: typeof parsed.raw === "string" ? parsed.raw : null,
-                        error: typeof parsed.error === "string" ? parsed.error : null,
-                        argsJson: JSON.stringify(parsed.args ?? {}),
-                        attempts: typeof parsed.attempts === "number" ? parsed.attempts : null,
-                      });
-                    }
-                  } catch {
-                    // Missing or unreadable calls.jsonl
-                  }
-                }
-              }
-
-              return { digs, reports, calls };
-            },
-            catch: (e) =>
-              e instanceof LibraryError
-                ? e
-                : new LibraryError({ message: `Library sync failed: ${e instanceof Error ? e.message : String(e)}`, cause: e }),
-          });
-
-          yield* sql
-            .withTransaction(
-              Effect.gen(function* () {
-                yield* sql`DELETE FROM library_digs`;
-                yield* sql`DELETE FROM library_reports`;
-                yield* sql`DELETE FROM library_calls`;
-
-                for (const d of scanned.digs) {
-                  yield* sql`
-                    INSERT INTO library_digs (
-                      dig_handle, project_folder, dig_id, project, title, display_title, snippet,
-                      mode, status, session_id, started_at, finished_at, answer_file, planned_json,
-                      refreshes, sources_json, methods_json, files_json, reports_json, mtime_ms
-                    ) VALUES (
-                      ${d.digHandle as string}, ${d.projectFolder as string}, ${d.digId as string},
-                      ${d.project as string}, ${d.title as string}, ${d.displayTitle as string},
-                      ${d.snippet as string}, ${d.mode as string}, ${d.status as string},
-                      ${d.sessionId as string | null}, ${d.startedAt as string | null},
-                      ${d.finishedAt as string | null}, ${d.answerFile as string | null},
-                      ${d.plannedJson as string}, ${d.refreshes as string | null},
-                      ${d.sourcesJson as string}, ${d.methodsJson as string},
-                      ${d.filesJson as string}, ${d.reportsJson as string}, ${d.mtimeMs as number}
-                    )
-                  `;
-                }
-
-                for (const r of scanned.reports) {
-                  yield* sql`
-                    INSERT INTO library_reports (
-                      file, dig_handle, project, dig_id, kind, source, method, title, topic,
-                      summary, supersedes, superseded, run_status, at, sha256, mtime_ms, size_bytes
-                    ) VALUES (
-                      ${r.file as string}, ${r.digHandle as string}, ${r.project as string},
-                      ${r.digId as string}, ${r.kind as string}, ${r.source as string | null},
-                      ${r.method as string | null}, ${r.title as string}, ${r.topic as string | null},
-                      ${r.summary as string}, ${r.supersedes as string | null}, 0,
-                      ${r.runStatus as string | null}, ${r.at as string | null},
-                      ${r.sha256 as string}, ${r.mtimeMs as number}, ${r.size as number}
-                    )
-                  `;
-                }
-
-                for (const cRow of scanned.calls) {
-                  yield* sql`
-                    INSERT OR REPLACE INTO library_calls (
-                      receipt_id, project_folder, session_folder, dig_handle, dig_id, source,
-                      tool, status, at, ms, cost_json, known_cost_json, raw_file, error, args_json, attempts
-                    ) VALUES (
-                      ${cRow.receiptId as string}, ${cRow.projectFolder as string},
-                      ${cRow.sessionFolder as string}, ${cRow.digHandle as string | null},
-                      ${cRow.digId as string | null}, ${cRow.source as string},
-                      ${cRow.tool as string}, ${cRow.status as string}, ${cRow.at as string},
-                      ${cRow.ms as number}, ${cRow.costJson as string | null},
-                      ${cRow.knownCostJson as string | null}, ${cRow.rawFile as string | null},
-                      ${cRow.error as string | null}, ${cRow.argsJson as string},
-                      ${cRow.attempts as number | null}
-                    )
-                  `;
-                }
-              }),
-            )
-            .pipe(Effect.mapError((e) => new LibraryError({ message: "SQLite library index update failed", cause: e })));
+          yield* sql.withTransaction(Effect.gen(function* () {
+            const previous = yield* sql<{ path: string; fingerprint: string }>`
+              SELECT path, fingerprint FROM library_inventory ${target ? sql`WHERE path = ${target}` : sql``}
+            `;
+            const known = new Map(previous.map(({ path, fingerprint }) => [path, fingerprint]));
+            const changes = yield* Effect.tryPromise(() => archiveChanges(c.library, known, target));
+            for (const unit of changes) yield* indexChange(c.library, unit);
+          })).pipe(Effect.mapError((cause) => new LibraryError({
+            message: `Library sync failed: ${String(cause)}`, cause,
+          })));
         });
 
       const rowToReceipt = (row: Record<string, unknown>): Receipt => {
@@ -861,7 +803,7 @@ export function makeLibraryLayer(
         };
       };
 
-      const listLibrary = (): Effect.Effect<LibraryListing, LibraryError> =>
+      const listLibrary = ({ dig, compact }: ListingOptions = {}): Effect.Effect<LibraryListing, LibraryError> =>
         Effect.gen(function* () {
           yield* syncIndex();
           const digRows = yield* sql<Record<string, unknown>>`
@@ -872,8 +814,25 @@ export function makeLibraryLayer(
             SELECT * FROM library_reports WHERE kind = 'report' ORDER BY COALESCE(at, '') ASC, file ASC
           `.pipe(Effect.mapError((e) => new LibraryError({ message: "Failed to query library_reports", cause: e })));
 
+          // Discovery only needs aggregate counts for modern calls. Preserve the
+          // same attribution logic for legacy sessions and orphaned receipts.
+          const totals = new Map<string, { count: number; sources: string[] }>();
+          let where = dig ? sql`WHERE dig_handle = ${dig} OR dig_handle IS NULL` : sql``;
+          if (compact) {
+            const groups = yield* sql<{ dig_handle: string; source: string; n: number }>`
+              SELECT dig_handle, source, COUNT(*) AS n FROM library_calls
+              WHERE dig_handle IS NOT NULL GROUP BY dig_handle, source
+            `.pipe(Effect.mapError((cause) => new LibraryError({ message: "Failed to aggregate calls", cause })));
+            for (const row of groups) {
+              const group = totals.get(row.dig_handle) ?? { count: 0, sources: [] as string[] };
+              group.count += Number(row.n);
+              group.sources.push(row.source);
+              totals.set(row.dig_handle, group);
+            }
+            where = sql`WHERE dig_handle IS NULL OR dig_handle NOT IN (SELECT dig_handle FROM library_digs)`;
+          }
           const callRows = yield* sql<Record<string, unknown>>`
-            SELECT * FROM library_calls ORDER BY at ASC, receipt_id ASC
+            SELECT * FROM library_calls ${where} ORDER BY at ASC, receipt_id ASC
           `.pipe(Effect.mapError((e) => new LibraryError({ message: "Failed to query library_calls", cause: e })));
 
           const reportsByDig = new Map<string, ReportDetail[]>();
@@ -885,6 +844,7 @@ export function makeLibraryLayer(
               source: r.source ? String(r.source) : null,
               method: r.method ? String(r.method) : null,
               supersedes: r.supersedes ? String(r.supersedes) : null,
+              superseded: Boolean(r.superseded),
               summary: String(r.summary ?? ""),
               at: r.at ? String(r.at) : null,
               status: r.run_status ? String(r.run_status) : null,
@@ -986,8 +946,11 @@ export function makeLibraryLayer(
             }
           }
 
-          const items: LibraryDigItem[] = digRows.map((d) => {
+          const selected = dig ? digRows.filter((d) => d.dig_handle === dig) : digRows;
+          const items: LibraryDigItem[] = selected.map((d) => {
             const handle = String(d.dig_handle);
+            const calls = callsByDig.get(handle) ?? [];
+            const aggregate = totals.get(handle);
             return {
               id: String(d.dig_id),
               dig: handle,
@@ -1008,7 +971,9 @@ export function makeLibraryLayer(
               files: JSON.parse(String(d.files_json)) as string[],
               reports: JSON.parse(String(d.reports_json)) as string[],
               reportDetails: reportsByDig.get(handle) ?? [],
-              calls: callsByDig.get(handle) ?? [],
+              callCount: calls.length + (aggregate?.count ?? 0),
+              callSources: [...new Set([...(aggregate?.sources ?? []), ...calls.map((call) => call.source)])].sort(),
+              calls: compact ? [] : calls,
             };
           });
 
@@ -1029,18 +994,9 @@ export function makeLibraryLayer(
                 if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return [];
                 throw e;
               }
-              return text
-                .trim()
-                .split("\n")
-                .filter(Boolean)
-                .flatMap((line) => {
-                  try {
-                    const parsed = JSON.parse(line) as Receipt;
-                    return parsed?.dig === dig.dig ? [parsed] : [];
-                  } catch {
-                    return [];
-                  }
-                });
+              // A malformed line must never silently lower an enforced spending total.
+              return text.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line) as Receipt)
+                .filter((receipt) => receipt?.dig === dig.dig);
             },
             catch: (e) =>
               e instanceof LibraryError
@@ -1076,7 +1032,9 @@ export function makeLibraryLayer(
 
           const out: ToolHistoryRow[] = [];
           for (const [tool, receipts] of byTool) {
-            const priced = receipts.filter((r) => r.cost !== null);
+            // A rejected input is a failed attempt, but supplies no provider price sample.
+            const priced = receipts.filter((r) => r.cost !== null &&
+              !(r.status === "failed" && !r.attempts && r.cost.length === 0));
             const units = [...new Set(priced.flatMap((r) => (r.cost ?? []).map((a) => a.unit)))].sort();
             const typicalCost: CostAmount[] | null = priced.length
               ? units
@@ -1210,7 +1168,7 @@ export function makeLibraryLayer(
                 : new LibraryError({ message: e instanceof Error ? e.message : String(e), cause: e }),
           });
 
-          yield* syncIndex().pipe(Effect.ignore);
+          yield* syncIndex(`${projectFolder(created.project)}/digs/${created.dig}`).pipe(Effect.ignore);
           yield* hub.publish({ type: "library_changed", at: new Date().toISOString(), dig: created.handle });
           return created;
         });
@@ -1306,7 +1264,7 @@ export function makeLibraryLayer(
                 : new LibraryError({ message: e instanceof Error ? e.message : String(e), cause: e }),
           });
 
-          yield* syncIndex().pipe(Effect.ignore);
+          yield* syncIndex(`${dig.folder}/digs/${dig.dig}`).pipe(Effect.ignore);
           yield* hub.publish({ type: "library_changed", at: new Date().toISOString(), dig: dig.handle });
           return saved;
         });
@@ -1356,7 +1314,7 @@ export function makeLibraryLayer(
                 : new LibraryError({ message: e instanceof Error ? e.message : String(e), cause: e }),
           });
 
-          yield* syncIndex().pipe(Effect.ignore);
+          yield* syncIndex(`${dig.folder}/digs/${dig.dig}`).pipe(Effect.ignore);
           yield* hub.publish({ type: "library_changed", at: new Date().toISOString(), dig: dig.handle });
           return finished;
         });
@@ -1419,6 +1377,13 @@ export function makeLibraryLayer(
                     break;
                   } catch (e) {
                     if ((e as NodeJS.ErrnoException)?.code !== "EEXIST" || attempt > 2) throw e;
+                    // A prior attempt to settle this job may have persisted the original
+                    // before the process stopped. Never allocate a second identity for it.
+                    if (callId) {
+                      const original = await contained(c.library, join(folder, "raw", `${id}.json`));
+                      if (JSON.parse(await readFile(original, "utf8")).tool !== tool) throw e;
+                      break;
+                    }
                     id = generated();
                   }
                 }
@@ -1458,21 +1423,13 @@ export function makeLibraryLayer(
                 : new LibraryError({ message: e instanceof Error ? e.message : String(e), cause: e }),
           });
 
-          // Upsert immediately into SQLite calls index so O(1) queries see it right away.
-          yield* sql`
-            INSERT OR REPLACE INTO library_calls (
-              receipt_id, project_folder, session_folder, dig_handle, dig_id, source,
-              tool, status, at, ms, cost_json, known_cost_json, raw_file, error, args_json, attempts
-            ) VALUES (
-              ${receipt.id}, ${dig.folder}, ${safeSegment(dig.dig, SESSION_UNAVAILABLE)},
-              ${dig.handle}, ${dig.dig}, ${receipt.source}, ${receipt.tool}, ${receipt.status},
-              ${receipt.at}, ${receipt.ms},
-              ${receipt.cost === null ? null : JSON.stringify(receipt.cost)},
-              ${receipt.knownCost ? JSON.stringify(receipt.knownCost) : null},
-              ${receipt.raw ?? null}, ${receipt.error ?? null},
-              ${JSON.stringify(receipt.args ?? {})}, ${receipt.attempts ?? null}
-            )
-          `.pipe(Effect.ignore);
+          const session = safeSegment(dig.dig, SESSION_UNAVAILABLE);
+          yield* sql.withTransaction(Effect.gen(function* () {
+            yield* indexReceipt(dig.folder, session, receipt);
+            // The next inventory verifies the whole changed session, including concurrent appends.
+            yield* sql`INSERT OR IGNORE INTO library_inventory (path, fingerprint)
+              VALUES (${`${dig.folder}/sessions/${session}`}, '')`;
+          })).pipe(Effect.ignore);
 
           yield* hub.publish({ type: "library_changed", at: new Date().toISOString(), dig: dig.handle });
           return receipt;

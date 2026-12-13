@@ -1,6 +1,6 @@
 ---
 name: x-post
-description: The X post reader, which reads one or more supplied X posts exactly and gathers what surrounds them (thread, replies, quotes, reposters, author, spread over time and earlier instances), through Dig's tools.
+description: Read supplied X posts, articles and media exactly. Trace replies, corrections, reactions and origins when the question needs them.
 ---
 
 # X post
@@ -11,7 +11,7 @@ Run this method inline in the thread that needs it, or as an ordinary source wor
 
 ## Your assignment
 
-As a worker, your assignment names the posts (links or IDs), the question they serve, today's date and the `dig` handle that every provider call and the save take. Read this whole method before the first call; you run on the model and effort the parent assigned. Inline, take the posts and the question from the user, call `dig_start` first with the absolute project directory from the user's workspace and the question, and use the `dig` handle it returns. Never use Dig's install or cache directory as the project.
+Use the supplied `dig` handle throughout. If running inline without one, call `dig_start` once with the original question and the user’s absolute workspace path. Never use Dig’s install or cache directory. Read this whole method before the first provider call. A worker uses the question, date, supplied post links or IDs and model assignment from its parent.
 
 As a worker, you have not seen the parent's conversation or anything it read, so your assignment is all the context you have. Besides the details above, it should say why these posts matter, what is already known, the names in play, and which files or saved Dig reports to read. Read everything it points to before your first provider call: `library_read` for files in the Dig library, the host's file reader for other files. Where the assignment leaves the meaning or scope unclear, take the reading it best supports, and name that assumption and any context you lacked in the report's `## Summary` and in what you return, so the parent can correct it. Keep anything the assignment marks private out of the text you send to providers.
 
@@ -19,46 +19,25 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `x` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: to read posts, call `x` with `action: "x_post"` and `args: { posts: […] }`. The rest of this method names an action alone (`x_post` with `posts`) for such a call. The `x` tool's actions are `xsearch`, `x_post`, `x_search_posts`, `x_web_search`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, `x_explore`, `x_bookmarks`, `x_likes`, `x_community` and `x_images`; this method uses these:
+Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_post", "args": { "posts": ["<post ID>"] } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_read` and `research_save` for support.
 
-- `source_info` with `source: "x"` for enablement and readiness;
-- X's own API, which needs `X_BEARER_TOKEN`: `x_post`, `x_search_posts`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, and `x_community` (a Community's details come from X's API, or from TikHub without the token; its posts always come through TikHub with `TIKHUB_API_KEY`);
-- ScrapeCreators web search, which uses optional `SCRAPECREATORS_API_KEY`: `x_web_search` (1 credit per page; cheap historical mention search >24 hours old with zero X API post-read fees);
-- `x_images`, which needs no key: the pictures in a post, for you to look at;
-- Grok's X search, which needs `XAI_API_KEY`: `xsearch`, for what a post's video shows (targeted `media: true`, `depth: "quick"`), and for Grok's reading of the wider conversation when the assignment asks for it. `xsearch` is slow: the call may answer with a job handle instead of the result; follow it with `job({ id })` and do not call the action again. A repeat of the same paid call returns the earlier result unless `fresh: true` is passed, which pays again;
-- `research_save` with `source: "x"` and `agent: "x-post"`.
+Check relevant existing reads before paying for another. Open the original linked by the result, or page `library_receipts({ dig, source: "x" })` to find its `rawFile`. Use `library_read` and follow `nextOffset`. In `responses[].body` match post references, authors and attachments by ID or media key to `includes.posts` or `includes.tweets`, `includes.users` and `includes.media`. Look for long text, article bodies and expanded URLs. A title or teaser alone cannot establish what an article says.
 
-Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read`, and `research_save`.
+Call `source_info({ source: "x" })` before retrieval. Stop and report `failed` when disabled. Check credentials by name only. X API search and counts need `X_BEARER_TOKEN`. Grok needs `XAI_API_KEY`, and indexed `x_web_search` needs `SCRAPECREATORS_API_KEY`. Disclose missing coverage and use `partial` when it affects the result. Never ask for or copy a key. The person can set it via `keys` outside chat. The `x_post` action can read a single post via TikHub when X’s API cannot serve it. Label that route and any missing thread, reply, quote or repost data.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. When `X_BEARER_TOKEN` is missing or X's API fails, `x_post` can still read a single post through TikHub, and its result says "via TikHub"; the thread, replies, quotes and reposters then need X's API, so say which parts the run could not reach and mark it `partial`.
+Report X post and account reads, ScrapeCreators credits, xAI dollars, and unknown costs separately. `x_search_posts` requests at least 10 posts per page even for smaller limits. Expansions can add reads. Counts and News have unknown cost. Use receipt totals, name missing originals and follow slow `xsearch` calls with `job({ id })` without repeating the request. Leave `enableWebSearch` unset unless explicitly requested.
 
-X's API bills each post and account it returns from the user's X developer credits and reports no charge per call, so Dig records what each call read: post reads and account reads, which are counts, not money. Never turn them into a dollar figure. Keep each call to what the report needs: reading more replies than the reactions require spends credits without adding evidence.
+## Read the post, then what matters to the question
 
-## Read the post, then what surrounds it
+- **Read the supplied post.** Batch supplied IDs or status links in `x_post`. Start with `posts` only for a text lookup. Quote the exact returned text, including long-form text in `note_post` or `note_tweet`. Give the author, permalink, posting time and the time you read any metrics. If an edit history is present, identify which version you read.
+- **Separate the sources.** For a linked X Article, distinguish the sharing post from the article's author, title and body. Cite the source post and any article link X returned. For an external link, name the URL and unresolved question under `## Needs Follow-Up`. Only the parent chooses another source to open it.
+- **Follow the claim.** Check returned quote and reply targets first. Batch missing parents in `x_post` until you reach the source or an access gap. Report the earliest instance found with its scope. A conversation root can differ from the immediate parent.
+- **Sample the right discussion.** Use `thread: true` for the author’s posts in this conversation. This can include side replies, so check parent IDs for sequence. `replies` samples the overall conversation, newest first. For replies to the specific post use `in_reply_to_tweet_id:<id>`. Use `quotes` or `quotes_of_tweet_id:<id>` for commentary. State cuts, missing links and coverage. Include specific objections and corrections alongside agreement.
+- **Add context where it matters.** Use `x_users` when author background is material, a small `x_follows` page for network standing, and `reposters` to identify amplifiers. Use `x_news` for story leads or `x_community` for the post's Community. Community posts require TikHub.
+- **Test spread only if relevant.** Count a distinctive phrase or `url:` with `x_count_posts` over comparable, complete time buckets. Search before the post with an ISO `end_time` for earlier instances. For a window older than seven days pass `archive: true` and an explicit `start_time`. Use Google-indexed `x_web_search` only for a historical gap.
+- **Inspect useful media.** Use free `x_images` on useful `pbs.twimg.com` photos (`size: "large"` for screenshots). Describe what you see or say an image was unavailable. For 1–5 specific video posts use `xsearch` with `media: true`, `depth: "quick"`. Attribute descriptions to Grok. Keep media off for broad sweeps. For a requested wider reading, use Grok semantic leads and verify cited posts with `x_post`.
 
-1. **The post itself.** Read every supplied post with `x_post` (several at once in `posts`). Its text, time, author and metrics come from X's response; quote the text exactly. Metrics change, so give them with the time you read them. When a post quotes or replies to another, read that one too, and keep following the chain to the original post: a repost or quote of a claim is traced to whoever said it first.
-2. **The author.** `x_users` with the author's handle and some recent `posts` (and `mentions` for recent posts naming them): who they are, their reach, whether they speak officially or first-hand, and whether this post is part of a pattern. When the author's place in a field matters to the report, `x_follows` shows whom they follow and who follows them; every account it lists is an account read, so ask for a small page.
-3. **The thread and the reactions.** `x_post` with `thread: true` for the author's own thread, `replies` for the conversation and `quotes` for the quote posts, which usually carry the commentary. Size these to the post's reach: a post with a handful of replies needs all of them; a viral one needs the most-engaged replies and quotes, which `x_search_posts` with `conversation_id:<id>` or `quotes_of_tweet_id:<id>` and `sort: "relevancy"` returns. Group the reactions into agreement, pushback, questions and other, each with representative posts quoted exactly.
-4. **Amplifiers.** `x_post` with `reposters` names the accounts that reposted it; name the notable ones and their reach.
-5. **Spread and origin.** `x_count_posts` for the post's distinctive phrase, its link (`url:`) or its claim's key terms, by hour or day (`granularity`), shows when discussion rose and fell; with `archive: true` it needs a `start_time`. `x_search_posts` with an `end_time` before the post looks for earlier posts making the same claim or sharing the same link; pass `archive: true` when the post is more than a few days old. When `SCRAPECREATORS_API_KEY` is set, `x_web_search` can complement `x_search_posts` for cheap broad historical topic mentions (>24 hours old).
-6. **Context.** Use `x_news` for an X News story clustering the post and `x_community` if the post sits inside an X Community. Name links in the post without reading them; external pages need another source chosen by the parent.
-7. **Images, video, and Grok when asked.** Keep `media` off on broad text passes, **and have zero hesitation pulling media whenever a post's images or video look useful:**
-   - **Images:** inspect returned `Media:` `pbs.twimg.com` links yourself with `x_images` (free, no key; `size: "large"` for screenshots/charts), labeling descriptions as your own reading and quoting text verbatim (or saying if no image reached you).
-   - **Videos:** run a targeted `xsearch` (`media: true`, `depth: "quick"`) naming **only those 1–5 specific video post links**, quoting on-screen text and reporting it as Grok's description (or use shared `video_analyze` on a returned direct MP4 URL when close visual detail matters).
-   - **Wider conversation:** only when the assignment asks, run `xsearch` with `media` off (`mode: "semantic"` or `depth: "quick"` / `[x]` depth), label it as Grok's account, and verify any Grok-cited post with `x_post`.
-
-Since May 4, 2026, X search omits reposts from keyword matches (`from:` still returns an account's reposts), so `reposters` is how to see who amplified a post; recent search covers 7 days and `archive: true` reaches back to 2006.
-
-## Tool cheat sheet
-
-| Need | Action | Key usage |
-| --- | --- | --- |
-| Post, thread, reactions, amplifiers | `x_post` | `posts`, `thread: true`, sized `replies` / `quotes` / `reposters`; batch multiple post URLs. |
-| Viral replies, quotes, earlier origin | `x_search_posts`, `x_web_search` | `conversation_id:`, `quotes_of_tweet_id:`, `archive: true`, `end_time` before post; `x_web_search` for cheap >24 h mentions. |
-| Author standing & volume over time | `x_users`, `x_follows`, `x_count_posts` | Author `posts`/`mentions`; small `x_follows` page only when needed; `x_count_posts` by hour/day. |
-| Photos & videos | `x_images`, `xsearch` | Free `x_images` (`size: "large"`) for photos; targeted `xsearch` (`media: true`, `depth: "quick"`) on 1–5 video links. |
-
-For the worked 4-step JSON inspection sequence and extended X API operator reference, read [the worked playbooks and operator reference](references/playbooks.md) via `method({ name: "x-post", file: "references/playbooks.md" })`.
+For the worked JSON sequence and operator reference, read [the playbooks](references/playbooks.md) with `method({ name: "x-post", file: "references/playbooks.md" })`.
 
 Classify the post's own claim as the judge does: **OFFICIAL** (vendor, staff member or documentation), **FIRST-HAND** (a named user describing their own experience), **REPEATED CLAIM** (echoed without a primary source) or **SPECULATION** (theory, mechanism or sentiment). Say what would confirm or refute it, but do not rule on a wider dispute the posts do not settle.
 
@@ -101,7 +80,7 @@ source_card:
   confidence: "medium" # choose exactly one: high, medium, or low
 ```
 
-Structure the report with `## Search Method`, `## Summary`, `## The Post` (each post's exact text, author, time, link, metrics with the time read, media, and the post it quotes or replies to), `## Author`, `## Thread`, `## Reactions`, `## Amplifiers`, `## Spread and Origin`, optional `## Context`, and then the audit sections. `## Summary` is the report's discovery summary: what the post says, who said it, how far it went, how people reacted, where its claim started, and what this report is useful for later. Keep it inside the report; never write a separate summary file.
+Use `## Search Method`, `## Summary`, and `## The Post` with exact text and provenance. Include sections on article, author, thread, reactions, amplifiers, spread and origin when investigated. State which gaps affect the answer. Keep the discovery summary inside the report.
 
 Include all three audit sections even when empty:
 
@@ -111,6 +90,6 @@ Include all three audit sections even when empty:
 
 The save refuses a report that does not begin with the `source_card` block or lacks `## Summary` or any of these audit sections.
 
-Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-post"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. When the report cites a retained response, name its receipt id: a receipt's `raw` path is relative to its session folder, not to the dig folder; the call's result links the retained original, and `library_list` returns its library-relative `rawFile`. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
+Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-post"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. Cite retained originals by receipt id. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
 
 Return the exact `Primary artifact:` path that `research_save` printed, the status (`complete`, `partial` or `failed`), and a short summary of findings and gaps. The summary is only a pointer: the parent reads the full report and checks the retained evidence itself. If the save is skipped or fails, return that status and no path; never fabricate one.

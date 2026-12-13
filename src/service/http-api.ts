@@ -41,6 +41,7 @@ import type {
 import { ConfigService, KeysService, type DigConfig } from "../core/config.ts";
 import { costSummary } from "../core/cost.ts";
 import { LibraryService } from "../core/library.ts";
+import { usageOf, WINDOWS } from "../ui/usage.ts";
 import { ProgressHub } from "../core/progress.ts";
 import type { DigManagedRuntime } from "../core/runtime.ts";
 import { SearchService, type SearchMode } from "../core/search.ts";
@@ -1142,6 +1143,7 @@ export async function createDigHttpApi(options: HttpApiOptions): Promise<HttpApi
       yield* router.add("GET", "/api/library", (req) =>
         Effect.promise(async () => {
           if (!(await hasBrowserSession(req))) return jsonResp(401, { error: "Session cookie required" });
+          const scope = Option.getOrUndefined(HttpServerRequest.toURL(req))?.searchParams.get("scope") ?? "all";
           try {
             const data = await runtime.runPromise(
               Effect.gen(function* () {
@@ -1189,8 +1191,15 @@ export async function createDigHttpApi(options: HttpApiOptions): Promise<HttpApi
                   library: config.library,
                   configPath: config.path,
                   keysPath: snap.keysPath,
-                  items: listing.items,
-                  live: listing.live,
+                  items: scope === "all" ? listing.items : listing.items.map((item) => {
+                    if (item.dig === scope) return item;
+                    return {
+                      ...item, calls: [], reportDetails: [], files: [], callCost: costSummary(item.calls),
+                    };
+                  }),
+                  live: scope === "all" ? listing.live : [],
+                  usage: scope === "all" ? undefined :
+                    Object.fromEntries(WINDOWS.map(({ days }) => [days, usageOf(listing, { days })])),
                   running,
                   activeCalls,
                   pendingApprovals,
@@ -1262,18 +1271,22 @@ export async function createDigHttpApi(options: HttpApiOptions): Promise<HttpApi
           if (source !== undefined && typeof source !== "string") {
             return jsonResp(400, { error: "source must be a string" });
           }
-          if (mode !== undefined && mode !== "keyword" && mode !== "hybrid") {
-            return jsonResp(400, { error: 'mode must be "keyword" or "hybrid"' });
+          if (mode !== undefined && mode !== "auto" && mode !== "keyword" && mode !== "hybrid") {
+            return jsonResp(400, { error: 'mode must be "auto", "keyword" or "hybrid"' });
           }
           if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit <= 0)) {
             return jsonResp(400, { error: "limit must be a positive integer" });
           }
-          const searchMode: SearchMode = mode === "keyword" ? "keyword" : "hybrid";
           try {
             const result = await runtime.runPromise(
-              Effect.flatMap(SearchService, (svc) =>
-                svc.search({ query, project, dig, source, mode: searchMode, limit }),
-              ),
+              Effect.gen(function* () {
+                const search = yield* SearchService;
+                const settings = yield* ConfigService;
+                const searchMode: SearchMode = mode === "auto"
+                  ? (yield* settings.load()).search.semantic ? "hybrid" : "keyword"
+                  : mode ?? "hybrid";
+                return yield* search.search({ query, project, dig, source, mode: searchMode, limit });
+              }),
             );
             return jsonResp(200, result);
           } catch (error) {

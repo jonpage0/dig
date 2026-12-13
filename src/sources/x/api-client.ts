@@ -22,6 +22,8 @@ import { USER_AGENT } from "../../version.ts";
 import { tikhubBaseUrl } from "../shared/tikhub.ts";
 import { oauthHeader, signedQuery, USER_KEY_NAMES, type UserKeys } from "./oauth.ts";
 
+import { collectionIssue, num, rec } from "./observations.ts";
+export { num, rec } from "./observations.ts";
 export type Json = Record<string, unknown>;
 export type CallContext = Pick<ActionContext, "signal" | "keep"> & { readonly halt?: Halt };
 
@@ -195,8 +197,6 @@ export const ZERO_NOTE = "List lines leave out counts of zero.";
 // Untrusted JSON accessors & utilities
 // ---------------------------------------------------------------------------
 
-export const rec = (value: unknown): Json | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Json) : null;
 
 export const recs = (value: unknown): Json[] =>
   Array.isArray(value)
@@ -209,13 +209,6 @@ export const recs = (value: unknown): Json[] =>
 export const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value : null;
 
-export const num = (value: unknown): number | null => {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) {
-    return Number(value);
-  }
-  return null;
-};
 
 export const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -292,6 +285,21 @@ export function timeWindow(start: string | null, end: string | null): string | n
 
 export const startTime = (args: { readonly start_time?: unknown }, archive: boolean): string | null =>
   str(args.start_time) ?? (archive ? ARCHIVE_START : null);
+
+/** Catch common web-only operators without changing literal phrases or URLs. */
+export function searchQueryError(query: string): string | null {
+  const outsideQuotes = query.replace(/"(?:\\.|[^"\\])*("|$)/g, " ");
+  const invalid = /(?:^|[\s(])-?(since|until|min_faves|min_retweets):/i.exec(outsideQuotes);
+  if (!invalid) return null;
+  const name = invalid[1].toLowerCase();
+  const hint = {
+    since: "set start_time as a UTC timestamp outside the query",
+    until: "set end_time as an exclusive UTC timestamp outside the query",
+    min_faves: "use min_likes: in the query",
+    min_retweets: "use min_reposts: in the query",
+  }[name];
+  return `The X API does not accept ${name}: here. Please ${hint}. No request was sent.`;
+}
 
 /** Abortable sleep as an Effect (used for archive pacing & xsearch recovery polling). */
 export function abortableSleep(ms: number, signal: AbortSignal): Effect.Effect<void, Error> {
@@ -735,6 +743,10 @@ export const POST_READS = "X post reads";
 export const ACCOUNT_READS = "X account reads";
 export const VIA_TIKHUB = "via TikHub";
 
+const isPost = (item: Json) =>
+  typeof item.text === "string" || rec(item.note_post) !== null || rec(item.note_tweet) !== null ||
+  rec(item.article) !== null || str(item.article_title) !== null;
+
 /**
  * Count X posts and accounts returned by one kept X API response:
  * post objects in `data` and in `includes.posts`/`includes.tweets`;
@@ -751,11 +763,13 @@ export function xReads(response: RetainedResponse): { readonly posts: number; re
   const inc = rec(body.includes);
   const data = dataItems(body);
   const accounts = data.filter((item) => str(item.username) !== null);
-  const posts = data.filter(
-    (item) =>
-      str(item.username) === null &&
-      (typeof item.text === "string" || rec(item.note_post) !== null || rec(item.note_tweet) !== null),
-  );
+  const posts = data.filter((item) => !str(item.username) && isPost(item));
+  if (response.status >= 200 && response.status < 300) {
+    if (!rec(body.data) && collectionIssue(body) && !recs(body.errors).length) return null;
+    if (data.some((item) => !str(item.id) || (!isPost(item) && !str(item.username) && !str(item.name)))) return null;
+    if (["posts", "tweets", "users"].some((key) =>
+      inc?.[key] !== undefined && (!Array.isArray(inc[key]) || recs(inc[key]).length !== inc[key].length))) return null;
+  }
   return {
     posts: posts.length + recs(inc?.posts).length + recs(inc?.tweets).length,
     accounts: accounts.length + recs(inc?.users).length,
@@ -936,6 +950,38 @@ export function contextLine(post: Json): string | null {
   return pairs.size ? `Context annotations: ${[...pairs].join("; ")}` : null;
 }
 
+function excerpt(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  if (limit < 1) return "";
+  return `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+function articleLinks(article: Json | null): string[] {
+  const urls = recs(rec(article?.entities)?.urls).flatMap((link) => {
+    const url = str(link.unwound_url) ?? str(link.expanded_url) ?? str(link.text) ?? str(link.url);
+    return url && /^https?:\/\//i.test(url) ? [url] : [];
+  });
+  return [...new Set(urls)];
+}
+
+function articlePreview(post: Json): string[] {
+  const article = rec(post.article);
+  const title = str(article?.title) ?? str(post.article_title) ?? str(rec(post.article_title)?.title);
+  const body = str(article?.plain_text);
+  if (!title && !body) return [];
+  const pages = new Map<string, string>();
+  for (const url of articleLinks(article)) {
+    const page = url.split("#", 1)[0];
+    if (!pages.has(page)) pages.set(page, url);
+  }
+  const links = [...pages.values()];
+  return [
+    `X Article: ${excerpt(title ?? "(untitled)", 160)}${body ? ` (${body.length} characters)` : ""}`,
+    ...(body ? [excerpt(body.replace(/\s+/g, " "), 360)] : []),
+    ...links.slice(0, 3).map((url) => `Article link: ${excerpt(url, 240)}`),
+  ];
+}
+
 export function articleLines(post: Json): string[] {
   const article = rec(post.article);
   const fields = Object.entries(article ?? {}).flatMap(([key, value]) =>
@@ -945,7 +991,12 @@ export function articleLines(post: Json): string[] {
     ? null
     : (str(post.article_title) ?? str(rec(post.article_title)?.title));
   if (!fields.length && !title) return [];
-  return ["X Article:", ...(title ? [`title: ${title}`] : []), ...fields];
+  return [
+    "X Article:",
+    ...(title ? [`title: ${title}`] : []),
+    ...fields,
+    ...articleLinks(article).map((url) => `Article link: ${url}`),
+  ];
 }
 
 export const REPOST_TYPES = new Set(["retweeted", "reposted"]);
@@ -973,13 +1024,17 @@ export function referenceLines(post: Json, inc: Includes, full: boolean): string
     const verb = referenceVerb(reference.type);
     const link = permalink(id, handleOf(author));
     const original = target
-      ? quoteBlock([...fullText(target).split("\n"), ...mediaLines(target, inc), ...linkLines(target)])
+      ? quoteBlock([...fullText(target).split("\n"), ...articlePreview(target), ...mediaLines(target, inc), ...linkLines(target)])
       : [];
     if (!full || !target) {
       lines.push(
         `${verb} ${author ? `@${handleOf(author)}` : "a post"}: ${link}${target || !full ? "" : " (not expanded by X)"}`,
       );
       if (verb === "Reposting") lines.push(...original);
+      else if (target) {
+        const parent = str(rec(target.article)?.title) ?? fullText(target);
+        if (parent) lines.push(`> ${excerpt(parent.replace(/\s+/g, " "), 210)}`);
+      }
       continue;
     }
     lines.push(
@@ -1065,6 +1120,7 @@ export function formatListPost(post: Json, inc: Includes): string[] {
     .join(" · ");
   const body = [
     ...(fullText(post) || "(no text)").split("\n"),
+    ...articlePreview(post),
     ...communityLines(post),
     ...mediaLines(post, inc),
     ...pollLines(post, inc),
@@ -1072,6 +1128,25 @@ export function formatListPost(post: Json, inc: Includes): string[] {
     ...referenceLines(post, inc, false),
   ];
   return [`- ${head}`, ...body.map((line) => `  ${line}`)];
+}
+
+/** Keep every match identifiable even if a few long notes would crowd out the rest. */
+export function formatSearchMatches(posts: readonly Json[], inc: Includes, available: number): string[] {
+  const rows = posts.map((post) => formatListPost(post, inc).join("\n"));
+  if (rows.reduce((total, row) => total + row.length + 1, 0) <= available) return rows;
+  const notice = `Long results are excerpted here. ${TRUNCATION_NOTE}`;
+  let remaining = available - notice.length - 1;
+  const shown = rows.map((row, i) => {
+    const limit = Math.floor(remaining / (rows.length - i)) - 1;
+    const post = posts[i];
+    const prefix = `- ${postLink(post, inc)} · `;
+    const title = str(rec(post.article)?.title) ?? str(post.article_title);
+    const preview = title ? `X Article: ${title}` : fullText(post);
+    const text = row.length <= limit ? row : prefix + excerpt(preview, limit - prefix.length);
+    remaining -= text.length + 1;
+    return text;
+  });
+  return [notice, ...shown];
 }
 
 export function userUrl(user: Json): string | null {
@@ -1331,6 +1406,7 @@ export interface SearchPages {
   readonly more: boolean;
   readonly capped: boolean;
   readonly error: string | null;
+  readonly reads?: { primary: number; expanded: number };
   readonly cancelled?: boolean;
 }
 
@@ -1354,6 +1430,8 @@ export function readPages(
     const { limit, label } = paging;
     const posts: Json[] = [];
     const seen = new Set<string>();
+    const cursors = new Set<string>();
+    const reads = { primary: 0, expanded: 0 };
     let cursor: string | null = null;
     let pages = 0;
 
@@ -1383,6 +1461,7 @@ export function readPages(
       if (!answer.ok) {
         return {
           posts,
+          reads,
           pages,
           more: true,
           capped: false,
@@ -1391,27 +1470,39 @@ export function readPages(
         };
       }
       addIncludes(inc, answer.body);
-      for (const post of dataItems(answer.body)) {
+      const rows = dataItems(answer.body);
+      const includes = rec(answer.body.includes);
+      reads.primary += rows.length;
+      reads.expanded += recs(includes?.posts).length + recs(includes?.tweets).length;
+      const malformed = collectionIssue(answer.body) ??
+        (rows.some((post) => !str(post.id) || !isPost(post)) ? "X returned an incomplete post." : null);
+      for (const post of rows) {
         const id = str(post.id);
-        if (!id || seen.has(id)) continue;
+        if (!id || !isPost(post) || seen.has(id)) continue;
         seen.add(id);
         posts.push(post);
       }
       cursor = nextToken(answer.body);
-      if (answer.problem) {
-        return { posts: posts.slice(0, limit), pages, more: true, capped: false, error: answer.problem };
+      const problem = answer.problem ?? malformed;
+      if (problem) {
+        return { posts: posts.slice(0, limit), pages, reads, more: true, capped: false, error: problem };
       }
       if (!cursor || posts.length >= limit) {
         return {
           posts: posts.slice(0, limit),
+          reads,
           pages,
           more: Boolean(cursor) || posts.length > limit,
           capped: false,
           error: null,
         };
       }
+      if (cursors.has(cursor)) {
+        return { posts, pages, reads, more: true, capped: false, error: "X repeated a page cursor. Stopped before requesting it again." };
+      }
+      cursors.add(cursor);
       if (pages >= MAX_SEARCH_PAGES) {
-        return { posts, pages, more: true, capped: true, error: null };
+        return { posts, pages, reads, more: true, capped: true, error: null };
       }
     }
   });

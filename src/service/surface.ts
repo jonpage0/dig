@@ -18,6 +18,8 @@ export const CORE_ORDER = [
   "dig_finish",
   "research_save",
   "library_list",
+  "library_detail",
+  "library_receipts",
   "library_search",
   "library_read",
   "source_info",
@@ -62,7 +64,7 @@ export function toMcpSchema<
 }
 
 /**
- * A StandardSchemaWithJSON that accepts any JSON object and advertises pre-built JSON Schema `json`.
+ * Validate the source envelope and advertise its pre-built JSON Schema.
  * Used for multiplexed source tools so `parseAction` validates `action` + `args` and returns the
  * action's full schema on error.
  */
@@ -71,10 +73,20 @@ export function passThroughSchema(json: Json): StandardSchemaWithJSON<Json, Json
     "~standard": {
       version: 1,
       vendor: "dig",
-      validate: (value) =>
-        value && typeof value === "object" && !Array.isArray(value)
-          ? { value: value as Json }
-          : { issues: [{ message: "Arguments must be an object" }] },
+      validate: (value) => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          return { issues: [{ message: "Arguments must be an object" }] };
+        }
+        const extra = Object.keys(value).filter((key) => !Object.hasOwn(json.properties as Json, key));
+        if (extra.length) {
+          return { issues: [{ message: `Unexpected field(s): ${extra.join(", ")}. Put action parameters inside args. No request was sent.` }] };
+        }
+        const input = value as Json;
+        if (Object.hasOwn(input, "fresh") && typeof input.fresh !== "boolean") {
+          return { issues: [{ message: "fresh must be a boolean. No request was sent." }] };
+        }
+        return { value: input };
+      },
       jsonSchema: {
         input: () => json,
         output: () => json,
@@ -127,6 +139,7 @@ function buildSourceTool(plugin: SourcePlugin): SourceTool {
       },
     },
     required: ["dig", "action"],
+    additionalProperties: false,
   };
 
   return {

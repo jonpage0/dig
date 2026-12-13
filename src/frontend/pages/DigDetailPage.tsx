@@ -15,8 +15,7 @@ import {
   duration,
   plural,
 } from "../../ui/format.ts";
-import { readLibraryFile } from "../api/client.ts";
-import { libraryAtom, resultData, resultLoading } from "../state/atoms.ts";
+import { libraryAtom, resultData, resultLoading, useResearchFile } from "../state/atoms.ts";
 import { useDigCatalog, useSourceLogoMap } from "../state/catalog.ts";
 import { MarkdownView } from "../components/MarkdownView.tsx";
 import { RawEvidenceView } from "../components/RawEvidenceView.tsx";
@@ -25,15 +24,6 @@ import { SourceIcon } from "../components/SourceIcon.tsx";
 import { Badge, Button, Disclosure } from "../shared/components.tsx";
 import { Frame, FrameHeader, FramePanel, FrameTitle } from "../shared/frame.tsx";
 import { cn } from "../shared/utils.ts";
-
-interface LoadedFileState {
-  readonly file: string;
-  readonly loading: boolean;
-  readonly text: string | null;
-  readonly error: string | null;
-  readonly truncated: boolean;
-  readonly totalCharacters: number;
-}
 
 function statusTone(word: string): "neutral" | "success" | "partial" | "warning" | "muted" {
   const pattern = patternOf(word);
@@ -88,16 +78,17 @@ export function DigDetailPage() {
 
   const orderedFiles = useMemo(() => (item ? sortDigFiles(item.files) : []), [item]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [docState, setDocState] = useState<LoadedFileState | null>(null);
+  const docState = useResearchFile(selectedFile);
 
   // Side-pane raw evidence drawer state.
   const [inspectCall, setInspectCall] = useState<Receipt | null>(null);
-  const [rawState, setRawState] = useState<LoadedFileState | null>(null);
+  const rawState = useResearchFile(inspectCall?.rawFile ?? null);
+  useEffect(() => setInspectCall(null), [project, dig]);
 
   // Sync selected file from `?file=` param or default primary file.
   useEffect(() => {
     if (!item) return;
-    if (search.file && (item.files.includes(search.file) || search.file.endsWith(".json"))) {
+    if (search.file && (item.files.includes(search.file) || item.calls.some((call) => call.rawFile === search.file))) {
       setSelectedFile(search.file);
       return;
     }
@@ -105,93 +96,6 @@ export function DigDetailPage() {
       prev && item.files.includes(prev) ? prev : defaultFileFor(item),
     );
   }, [item, search.file]);
-
-  // Fetch active Markdown/text document via `POST /api/library/read`.
-  useEffect(() => {
-    if (!selectedFile) {
-      setDocState(null);
-      return;
-    }
-    let cancelled = false;
-    setDocState({
-      file: selectedFile,
-      loading: true,
-      text: null,
-      error: null,
-      truncated: false,
-      totalCharacters: 0,
-    });
-    readLibraryFile({ file: selectedFile, offset: 0, limit: 250_000 })
-      .then((res) => {
-        if (cancelled) return;
-        setDocState({
-          file: res.file,
-          loading: false,
-          text: res.text,
-          error: null,
-          truncated: res.nextOffset !== null,
-          totalCharacters: res.totalCharacters,
-        });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setDocState({
-          file: selectedFile,
-          loading: false,
-          text: null,
-          error: err instanceof Error ? err.message : "Unable to read file.",
-          truncated: false,
-          totalCharacters: 0,
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedFile]);
-
-  // Fetch retained original JSON when a call receipt is selected in the side pane.
-  useEffect(() => {
-    const rawFile = inspectCall?.rawFile ?? null;
-    if (!rawFile) {
-      setRawState(null);
-      return;
-    }
-    let cancelled = false;
-    setRawState({
-      file: rawFile,
-      loading: true,
-      text: null,
-      error: null,
-      truncated: false,
-      totalCharacters: 0,
-    });
-    readLibraryFile({ file: rawFile, offset: 0, limit: 500_000 })
-      .then((res) => {
-        if (cancelled) return;
-        setRawState({
-          file: res.file,
-          loading: false,
-          text: res.text,
-          error: null,
-          truncated: res.nextOffset !== null,
-          totalCharacters: res.totalCharacters,
-        });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setRawState({
-          file: rawFile,
-          loading: false,
-          text: null,
-          error: err instanceof Error ? err.message : "Unable to read original response.",
-          truncated: false,
-          totalCharacters: 0,
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [inspectCall]);
 
   const parsedDoc = useMemo(() => {
     if (!docState?.text) return null;
@@ -351,6 +255,7 @@ export function DigDetailPage() {
               </p>
             ) : parsedDoc?.kind === "raw" ? (
               <RawEvidenceView
+                key={docState.file}
                 file={docState.file}
                 text={parsedDoc.text}
                 receipt={item.calls.find((c) => c.rawFile === docState.file || c.raw === docState.file)}
@@ -374,11 +279,6 @@ export function DigDetailPage() {
                   idPrefix={docState.file.replace(/[^a-z0-9]+/gi, "-")}
                 />
 
-                {docState.truncated && (
-                  <p className="m-0 rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
-                    Showing the first 250,000 characters of {plural(docState.totalCharacters, "character")}.
-                  </p>
-                )}
               </article>
             ) : null}
           </FramePanel>
@@ -408,6 +308,7 @@ export function DigDetailPage() {
                   </p>
                 ) : rawState.text !== null ? (
                   <RawEvidenceView
+                    key={rawState.file}
                     file={rawState.file}
                     text={rawState.text}
                     receipt={inspectCall}
@@ -516,6 +417,7 @@ export function DigDetailPage() {
                           <span className="font-medium text-foreground">
                             {catalog.fileLabel(rep.file)}
                           </span>
+                          {rep.superseded && <Badge tone="warning">Superseded</Badge>}
                           {rep.status && <Badge tone="muted">{rep.status}</Badge>}
                           {rep.at && (
                             <span className="text-muted-foreground">{absTime(rep.at)}</span>

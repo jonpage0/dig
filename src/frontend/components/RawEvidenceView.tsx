@@ -23,9 +23,10 @@ import {
   num,
   plural,
 } from "../../ui/format.ts";
-import { Badge, Disclosure } from "../shared/components.tsx";
+import { Badge, Button, Disclosure } from "../shared/components.tsx";
 
 const PERCENT = 100;
+const JSON_PAGE = 100_000;
 
 function statusTone(status: string): "neutral" | "success" | "partial" | "warning" | "muted" {
   const pattern = patternOf(callWord(status));
@@ -214,16 +215,13 @@ export function RawEvidenceView({
   const defaultJsonOpen = !analysis.preview?.specialized;
   const [jsonOpen, setJsonOpen] = useState(defaultJsonOpen);
 
-  // Lazy-format verbatim JSON only when expanded so large responses stay instant.
-  const prettyJson = useMemo(() => {
-    if (!jsonOpen) return "";
-    if (analysis.parsed === undefined) return text;
-    try {
-      return JSON.stringify(analysis.parsed, null, 2);
-    } catch {
-      return text;
-    }
-  }, [jsonOpen, analysis.parsed, text]);
+  // Preserve the original bytes (including numeric precision) and bound the rendered text.
+  const [page, setPage] = useState(0);
+  const pageCount = Math.ceil(text.length / JSON_PAGE);
+  const boundary = (n: number) => {
+    const at = n * JSON_PAGE;
+    return at > 0 && /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at;
+  };
 
   const toolName = receipt?.tool ?? (typeof analysis.parsed?.tool === "string" ? analysis.parsed.tool : "unknown");
   const argsObj = receipt?.args ?? {};
@@ -340,8 +338,15 @@ export function RawEvidenceView({
         open={jsonOpen}
         onOpenChange={setJsonOpen}
       >
-        <pre className="m-0 max-h-[520px] overflow-auto rounded-lg border border-border bg-secondary/40 p-3 text-[11.5px] leading-relaxed text-foreground">
-          <code>{prettyJson}</code>
+        {pageCount > 1 && (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <Button variant="outline" size="sm" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
+            <span className="text-xs tabular-nums" aria-live="polite">Page {page + 1} of {pageCount}</span>
+            <Button variant="outline" size="sm" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>Next</Button>
+          </div>
+        )}
+        <pre key={page} className="m-0 max-h-[520px] overflow-auto rounded-lg border border-border bg-secondary/40 p-3 text-[11.5px] leading-relaxed text-foreground">
+          <code>{jsonOpen ? text.slice(boundary(page), boundary(page + 1)) : ""}</code>
         </pre>
       </Disclosure>
     </div>

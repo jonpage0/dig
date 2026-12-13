@@ -1,6 +1,7 @@
 import { Effect, Result, Schema } from "effect";
 import { receiptCost, type ReceiptCost } from "./cost.ts";
-import type { FreeHttp, KeepRaw, PaidHttp, RetainedResponse } from "./http.ts";
+import * as HttpClient from "effect/http/HttpClient";
+import { PaidHttp, type FreeHttp, type KeepRaw, type RetainedResponse } from "./http.ts";
 import { knownSecrets, redactValue } from "./secrets.ts";
 
 /**
@@ -42,6 +43,8 @@ export interface ActionContext {
   readonly keep: KeepRaw;
   readonly progress: (update: ToolProgress) => void;
   readonly signal: AbortSignal;
+  /** Non-HTTP paid bridges mark the point where a charge becomes possible. */
+  readonly markProviderAttempt?: () => void;
   /** Optional runtime-injected paths & settings so sources never read process.env directly when hosted. */
   readonly stateDir?: string;
   readonly library?: string;
@@ -70,6 +73,11 @@ export interface ActionDefinition<S extends Schema.Top = Schema.Top> {
   readonly schema: S;
   /** Provider evidence only. Omitted billing means paid with unknown cost, never implicitly free. */
   readonly billing?: BillingPolicy<Schema.Schema.Type<S>>;
+  /** Exclude display-only arguments from deduplication. Only free status reads may skip result reuse. */
+  readonly requestIdentity?: (args: Schema.Schema.Type<S>) => {
+    readonly args: Record<string, unknown>;
+    readonly poll?: boolean;
+  };
   /** Slow actions (>30s latency/poll/process) execute through durable jobs & MCP Tasks. */
   readonly slow?: boolean;
   /** Allows returning image blocks directly to the model (bypassing receipts/redaction). */
@@ -242,7 +250,7 @@ function compactJsonSchema(value: unknown, isRoot: boolean): Record<string, unkn
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (k === "description" && !isRoot && typeof v === "string") continue;
     if (k === "$schema") continue;
-    if (k === "additionalProperties" && v === false) continue;
+    if (k === "additionalProperties" && v === false && !isRoot) continue;
     if (k === "default" || k === "const" || k === "enum" || k === "examples") {
       out[k] = v;
     } else if (Array.isArray(v)) {
@@ -285,7 +293,11 @@ export function decodeActionArgs<S extends Schema.Top>(
   action: ActionDefinition<S>,
   rawArgs: unknown,
 ): { readonly ok: true; readonly args: Schema.Schema.Type<S> } | { readonly ok: false; readonly error: string } {
-  const result = Schema.decodeUnknownResult(action.schema as unknown as Schema.Codec<Schema.Schema.Type<S>, unknown, never, never>)(rawArgs ?? {});
+  const codec = action.schema as unknown as Schema.Codec<Schema.Schema.Type<S>, unknown, never, never>;
+  const result = Schema.decodeUnknownResult(codec)(rawArgs === undefined ? {} : rawArgs, {
+    onExcessProperty: "error",
+    errors: "all",
+  });
   if (Result.isSuccess(result)) {
     return { ok: true, args: result.success };
   }
@@ -323,9 +335,16 @@ export function executeAction<S extends Schema.Top>(
       }
     }
 
+    // A local validation failure is free. Missing responses after a dispatch are still unknown.
+    let attempted = false;
+    const markProviderAttempt = () => {
+      attempted = true;
+    };
     const capturedCtx: ActionContext = {
       ...ctx,
+      markProviderAttempt,
       keep(label, status, body, headers, interrupted) {
+        attempted = true;
         if (billing && billing !== "free") {
           observations += 1;
           try {
@@ -349,7 +368,12 @@ export function executeAction<S extends Schema.Top>(
 
     let threw = false;
     let rawResult: ActionOutcome;
-    const exit = yield* Effect.exit(action.execute(args, capturedCtx));
+    const run = action.execute(args, capturedCtx);
+    const exit = yield* Effect.exit(
+      billing === "free" ? run : run.pipe(
+        Effect.updateService(PaidHttp, (client) => HttpClient.tapRequest(client, () => Effect.sync(markProviderAttempt))),
+      ),
+    );
     if (exit._tag === "Success") {
       rawResult = exit.value;
     } else {
@@ -363,8 +387,9 @@ export function executeAction<S extends Schema.Top>(
 
     const amounts = [...totals].map(([unit, amount]) => ({ amount, unit }));
     const partial = threw || ctx.signal.aborted || incomplete || observations === 0;
+    const rejectedLocally = rawResult.status === "failed" && !attempted && !threw && !ctx.signal.aborted;
     const pricing: ReceiptCost =
-      billing === "free"
+      billing === "free" || rejectedLocally
         ? { cost: [] }
         : partial
           ? { cost: null, ...(amounts.length ? { knownCost: amounts } : {}) }

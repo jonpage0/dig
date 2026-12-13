@@ -1,4 +1,4 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Cause, Effect, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryContext } from "@effect/atom-react";
@@ -10,7 +10,7 @@ import type {
 } from "../../core/api-types.ts";
 import type { ActiveCall, DigEvent } from "../../core/progress.ts";
 import type { LedgerJob, PendingApproval } from "../../core/workflow.ts";
-import { fetchLibrary, fetchSettings, fetchSetup } from "../api/client.ts";
+import { fetchLibrary, fetchSettings, fetchSetup, readCompleteFile } from "../api/client.ts";
 
 export type SseStatus = "connecting" | "open" | "reconnecting" | "unauthorized";
 
@@ -58,12 +58,46 @@ const MAX_TRAIL_EVENTS = 150;
 const toError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause));
 
-export const libraryAtom = Atom.make(
-  Effect.tryPromise({
-    try: () => fetchLibrary(),
+export const libraryScopeAtom = Atom.make("overview");
+
+export const libraryAtom = Atom.make((get) => {
+  const scope = get(libraryScopeAtom);
+  return Effect.tryPromise({
+    try: (signal) => fetchLibrary(scope, signal),
     catch: toError,
-  }),
-).pipe(Atom.keepAlive);
+  });
+}).pipe(Atom.keepAlive);
+
+interface LoadedFileState {
+  readonly file: string;
+  readonly loading: boolean;
+  readonly text: string | null;
+  readonly error: string | null;
+}
+
+export function useResearchFile(file: string | null) {
+  const [state, setState] = useState<LoadedFileState | null>(null);
+  useEffect(() => {
+    if (!file) {
+      setState(null);
+      return;
+    }
+    const controller = new AbortController();
+    setState({ file, loading: true, text: null, error: null });
+    readCompleteFile(file, controller.signal).then(
+      (text) => {
+        if (!controller.signal.aborted) setState({ file, loading: false, text, error: null });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) {
+          setState({ file, loading: false, text: null, error: error instanceof Error ? error.message : "Unable to read file." });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [file]);
+  return state?.file === file ? state : null;
+}
 
 export const settingsAtom = Atom.make(
   Effect.tryPromise({

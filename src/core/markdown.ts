@@ -128,6 +128,7 @@ export interface ReportParts {
   readonly rest: string;
   readonly headings: readonly { readonly depth: number; readonly text: string }[];
   readonly summary: string;
+  readonly followUp: string;
 }
 
 export function reportParts(body: string): ReportParts {
@@ -149,7 +150,18 @@ export function reportParts(body: string): ReportParts {
     .filter((b): b is Tokens.Heading => b.type === "heading")
     .map(({ depth, text: heading }) => ({ depth, text: heading }));
 
-  return { card, rest, headings, summary: summaryLine(blocks) };
+  const followUp: string[] = [];
+  for (const block of blocks) {
+    if (block.type === "heading" && (block as Tokens.Heading).depth <= 2) {
+      if (followUp.length) break;
+      if ((block as Tokens.Heading).depth === 2 && (block as Tokens.Heading).text === "Needs Follow-Up") {
+        followUp.push("");
+      }
+    } else if (followUp.length) {
+      followUp.push(block.raw);
+    }
+  }
+  return { card, rest, headings, summary: summaryLine(blocks), followUp: followUp.join("").trim() };
 }
 
 export function decodeEntities(text: string): string {

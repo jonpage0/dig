@@ -1,3 +1,4 @@
+import { BUCKET_MS, countSeries, intervalLabel, parseXTime } from "../../sources/x/observations.ts";
 import { compact, num, plural, shortDate } from "../format.ts";
 import {
   attempted,
@@ -206,14 +207,16 @@ const who = (user: Record<string, unknown> | undefined): string | undefined =>
 
 function apiPost(p: Record<string, unknown>, users: Map<string, Record<string, unknown>>): EvidenceItem | undefined {
   const id = str(p.id);
-  const text = str(obj(p.note_post)?.text) ?? str(obj(p.note_tweet)?.text) ?? str(p.text);
+  const article = obj(p.article);
+  const title = str(article?.title) ?? str(p.article_title) ?? str(obj(p.article_title)?.title);
+  const text = str(article?.plain_text) ?? str(obj(p.note_post)?.text) ?? str(obj(p.note_tweet)?.text) ?? str(p.text) ?? title;
   if (!id || text === undefined) return undefined;
   const author = users.get(str(p.author_id) ?? "");
   const m = obj(p.public_metrics) ?? {};
   return {
     kind: "post",
     key: id,
-    title: who(author) ?? `Post ${id}`,
+    title: nonEmpty([who(author) ?? `Post ${id}`, title]).join(" · "),
     url: permalink(id, str(author?.username)),
     excerpt: excerpt(text, POST_EXCERPT),
     meta: nonEmpty([
@@ -311,16 +314,24 @@ function account(u: Record<string, unknown>): EvidenceItem | undefined {
   };
 }
 
-function bucket(b: Record<string, unknown>): EvidenceItem {
-  const n = numv(b.post_count) ?? numv(b.tweet_count) ?? 0;
-  const start = str(b.start) ?? "";
-  return {
+function countEvidence(call: EvidenceCall, bodies: readonly unknown[]): EvidenceResult {
+  const { granularity, start_time, end_time } = call.args;
+  const duration = BUCKET_MS[granularity === "minute" || granularity === "hour" ? granularity : "day"];
+  const from = start_time === undefined ? -Infinity : parseXTime(start_time);
+  const to = end_time === undefined ? Infinity : parseXTime(end_time);
+  const { buckets, issues, total } = countSeries(bodies, duration, from, to);
+  const partial = call.status === "partial" || issues.size > 0;
+  const items = buckets.map((bucket) => ({
     kind: "bucket",
-    key: start,
-    title: `${start.replace("T", " ").replace(/:00(?:\.000)?Z$/, " UTC")}: ${plural(n, "post")}`,
+    key: String(bucket.start),
+    title: intervalLabel(bucket, duration),
     meta: [],
-    count: n,
-  };
+    count: bucket.count,
+  }));
+  const result = failedCall(call) || (!items.length && (partial || !bodies.length))
+    ? undefined
+    : `${partial ? "partial subtotal of " : ""}${plural(total, "post")} counted in ${plural(items.length, "time bucket")}`;
+  return { action: apiAction(call), result, items };
 }
 
 function story(s: Record<string, unknown>): EvidenceItem {
@@ -393,10 +404,10 @@ const community = (c: Record<string, unknown>, via?: string): EvidenceItem => {
 };
 
 function apiItem(d: Record<string, unknown>, users: Map<string, Record<string, unknown>>): EvidenceItem | undefined {
-  if (str(d.start) && (numv(d.post_count) !== undefined || numv(d.tweet_count) !== undefined)) return bucket(d);
+
   if (str(d.trend_name)) return trend(d);
   if (str(d.name) && (str(d.summary) || str(d.hook) || Array.isArray(d.cluster_posts_results))) return story(d);
-  if (str(d.text) || obj(d.note_post) || obj(d.note_tweet)) return apiPost(d, users);
+  if (str(d.text) || obj(d.note_post) || obj(d.note_tweet) || obj(d.article) || d.article_title) return apiPost(d, users);
   if (str(d.state) && str(d.id) && (str(d.title) || numv(d.participant_count) !== undefined)) return space(d, users);
   if (numv(d.member_count) !== undefined || str(d.join_policy)) return community(d);
   if (str(d.username)) return account(d);
@@ -590,8 +601,9 @@ function apiAction(call: EvidenceCall): ActionPart[] {
 }
 
 function readXApi(call: EvidenceCall, responseBodies: readonly unknown[]): EvidenceResult {
+  if (call.tool === "x_count_posts") return countEvidence(call, responseBodies);
   const items = readApiItems(call, responseBodies);
-  const buckets = items.filter((item) => item.kind === "bucket");
+
   const via = items.some((item) => item.meta.includes("via ScrapeCreators"))
     ? " via ScrapeCreators"
     : items.some((item) => item.meta.includes("via TikHub"))
@@ -599,14 +611,7 @@ function readXApi(call: EvidenceCall, responseBodies: readonly unknown[]): Evide
       : "";
   const result = failedCall(call)
     ? undefined
-    : buckets.length
-      ? `${plural(
-          buckets.reduce((sum, b) => sum + (b.count ?? 0), 0),
-          "post",
-        )} counted in ${plural(buckets.length, "time bucket")}`
-      : items.length
-        ? `${tally(items)}${via}`
-        : noItems(call);
+    : items.length ? `${tally(items)}${via}` : noItems(call);
   return { action: apiAction(call), result, items };
 }
 

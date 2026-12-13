@@ -309,7 +309,7 @@ function describe(
 // Actions 1–3: free documentation readers
 // ---------------------------------------------------------------------------
 
-const DocsSectionsSchema = Schema.Struct({});
+const DocsSectionsSchema = Schema.Record(Schema.String, Schema.Never);
 
 export const dataforseoDocsSectionsAction = defineAction({
   name: "dataforseo_docs_sections",

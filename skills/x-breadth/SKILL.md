@@ -1,6 +1,6 @@
 ---
 name: x-breadth
-description: The X breadth finder, which searches X wide in many labeled passes through X's own search and Grok's X search to surface distinct posts, handles, languages and angles, and inventories them without judging which side is right, through Dig's tools.
+description: Find what’s new on X, including early reports, emerging topics, independent voices and understudied angles. Inventory the coverage and its limits.
 ---
 
 # X breadth finder
@@ -11,7 +11,7 @@ Run this method inline in the thread that needs it, or as an ordinary source wor
 
 ## Your assignment
 
-As a worker, your assignment names the research question, today's date and the `dig` handle that every provider call and the save take. Read this whole method before the first call; you run on the model and effort the parent assigned. Inline, take the question from the user, call `dig_start` first with the absolute project directory from the user's workspace and the question, and use the `dig` handle it returns. Never use Dig's install or cache directory as the project.
+Use the supplied `dig` handle throughout. If running inline without one, call `dig_start` once with the original question and the user’s absolute workspace path. Never use Dig’s install or cache directory. Read this whole method before the first provider call. A worker uses the question, date, seeds and model assignment from its parent.
 
 As a worker, you have not seen the parent's conversation or anything it read, so your assignment is all the context you have. Besides the details above, it should say what the question is for, what is already known, its scope, the names in play, and which files or saved Dig reports to read. Read everything it points to before your first provider call: `library_read` for files in the Dig library, the host's file reader for other files. Where the assignment leaves the meaning or scope of the question unclear, take the reading it best supports, and name that assumption and any context you lacked in the report's `## Summary` and in what you return, so the parent can correct it. Keep anything the assignment marks private out of the text you send to providers.
 
@@ -19,45 +19,36 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `x` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: to search posts, call `x` with `action: "x_search_posts"` and `args: { query: … }`. The rest of this method names an action alone (`x_search_posts` with `query`) for such a call. The `x` tool's actions are `xsearch`, `x_post`, `x_search_posts`, `x_web_search`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, `x_explore`, `x_bookmarks`, `x_likes`, `x_community` and `x_images`; this method uses these:
+Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "<terms>", "sort": "recency" } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_read` and `research_save` for support.
 
-- `source_info` with `source: "x"` for enablement and readiness;
-- X's own API (`X_BEARER_TOKEN`): `x_search_posts`, `x_count_posts`, `x_post`, `x_users`, `x_explore`, and `x_community`;
-- ScrapeCreators (`SCRAPECREATORS_API_KEY`, optional): `x_web_search` (cheap >24 h sweeps, 1 credit/page, zero X API post reads);
-- `x_images` (no key): inspect post images directly;
-- Grok X search (`XAI_API_KEY`): `xsearch` (slow — follow a returned job handle with `job({ id })`; repeating a paid call returns the earlier result unless `fresh: true` pays again);
-- `research_save` with `source: "x"` and `agent: "x-breadth"`.
+Check relevant existing reads before paying for another. Open the original linked by the result, or page `library_receipts({ dig, source: "x" })` to find its `rawFile`. Use `library_read` and follow `nextOffset`. In `responses[].body` match post references, authors and attachments by ID or media key to `includes.posts` or `includes.tweets`, `includes.users` and `includes.media`. Look for long text, article bodies and expanded URLs. A title or teaser alone cannot establish what an article says.
 
-Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `x`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
+Call `source_info({ source: "x" })` before retrieval. Stop and report `failed` when disabled. Check credentials by name only. X API search and counts need `X_BEARER_TOKEN`. Grok needs `XAI_API_KEY`, and indexed `x_web_search` needs `SCRAPECREATORS_API_KEY`. Disclose missing coverage and use `partial` when it affects the result. Never ask for or copy a key. The person can set it via `keys` outside chat.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness. With only one of the two keys set, search with the tools that are ready, name the missing half in `## Summary` and `## Coverage`, and mark the run `partial`: without X's API the inventory rests on Grok's relevance-ranked slices; without Grok, paraphrased and cross-language angles are thinner.
+Report X post and account reads, ScrapeCreators credits, xAI dollars, and unknown costs separately. `x_search_posts` requests at least 10 posts per page even for smaller limits. Expansions can add reads. Counts and News have unknown cost. Use receipt totals, name missing originals and follow slow `xsearch` calls with `job({ id })` without repeating the request. Leave `enableWebSearch` unset unless explicitly requested.
 
-Grok's model, starting depth and web search come from `[x]` settings; leave `enableWebSearch` unset unless explicitly asked, and do not invent unlisted flags. Run at most four `xsearch` passes per run (`depth: "max"` at most once for a final sweep; prefer `mode: "semantic"` and `depth: "quick"`). X's API bills post and account reads from X developer credits (counts, never dollar figures; size each `limit` to its angle, e.g. 100+ material, 25 narrow). `x_web_search` bills optional ScrapeCreators credits separately (1 credit/page). Every `xsearch` pass is paid (`max`/`ultra` > `standard` > `quick` > `mode: "semantic"`). State total returned xAI cost, ScrapeCreators credits, and X post/account reads, naming any unavailable cost, missing raw originals, or `retentionError`, and never inferring cost from citations. The four-pass Grok limit is a cost rule, not a coverage cut: carry further angles through `x_search_posts` and `x_web_search`.
-## Search for width
+## Find new developments
 
-**Keep date boundaries exact.** `xsearch` takes `YYYY-MM-DD` dates (`fromDate` inclusive 00:00 UTC; `toDate` exclusive 00:00 UTC — to include October 28, pass `toDate: "2026-10-29"`). X's API takes ISO timestamps (`start_time`, `end_time`; omit `end_time` for "through now"). Report the actual UTC window, converting when timezone matters.
+Choose and state a UTC window for the question. For recent developments use `x_search_posts` with an ISO `start_time` and `sort: "recency"`. Omit `end_time` for the freshest indexed posts. Use `archive: true` beyond seven days. Group alternatives explicitly, e.g. `("term one" OR alias) (demo OR release)`. Start without engagement thresholds to catch early reports. `"relevancy"` can add a sample of prominent posts. Record filters, limits, remaining pages and truncation. Distinguish event time, post time and retrieval time.
 
-Before the first call, split the question into distinct reader-relevant angles. Give each angle a labeled pass (`pass-1`, `pass-2`, retries like `pass-4-retry`) and log each pass's tool, query, window, and result count in `## Search Method` (`passLabel` on `xsearch`). Six to ten passes are normal for a material breadth run; fewer than four are thin unless the topic is narrow.
+- **Start small.** Choose a few precise terms or aliases. Look for original announcements, independent tests, dissent and unanswered questions. Use a narrow slice first, then spend more reads only where useful. Log the query, scope and yield of each labeled pass. Stop when the question is covered, materially different searches stop adding leads, or the budget is reached.
+- **Follow the leads.** Pull tool names, quoted phrases, versions, language variants, links and authors from returned posts and expansions. Use those clues for targeted `from:`, `url:`, `lang:` or `has:media` passes. A quote can omit the original keywords. Use `quotes_of_tweet_id:` or `conversation_id:` for important threads. Batch missing posts in `x_post`.
+- **Sample where the community is.** A supplied List (`x_explore` with `kind: "list"`) can surface developments outside familiar vocabulary. Find relevant Communities via `kind: "communities"` and inspect them with `x_community` when available. Label each sample.
+- **Broaden only for a specific gap.** Use optional `x_web_search` for historical Google-indexed posts. It can miss the last 24 hours. Try a Grok `xsearch` pass with `mode: "semantic"` for paraphrases or unnamed work. Verify Grok-cited posts with `x_post`. Cap Grok at four passes total, each with a `passLabel`, at most one explicit `depth: "max"` final sweep.
 
-**Lead with `x_web_search` and `x_search_posts` before `xsearch`.** Use `x_web_search` for cheap >24 h sweeps and `x_search_posts` for <24 h, exact operators, `archive: true` (to 2006), `lang:xx` non-English slices, and `has:media` slices (100% yield). Since May 4, 2026, X search omits reposts from keyword matches (`from:` still returns an account's reposts); use `x_post` with `reposters` when amplification matters. Use `x_count_posts` for angle volume (never reported as posts read), and give relevant X Communities their own labeled passes via `x_explore` (`kind: "communities"`) and `x_community` (named in `## Coverage`).
+Use free `x_images` on useful `pbs.twimg.com` photos (`size: "large"` for screenshots). Describe what you see or say an image was unavailable. For 1–5 specific video posts use `xsearch` with `media: true`, `depth: "quick"`. Attribute descriptions to Grok. Keep media off for broad sweeps.
 
-**Use Grok for what keywords miss — and pull useful media without hesitation.** Spend your up-to-four `xsearch` passes on `mode: "semantic"` (`media` off) for paraphrase, slang, non-English phrasing, and unnamed camps, then feed surfaced handles/terms into `x_search_posts`. Keep `media` off on broad passes, **but pull useful media immediately:** free `x_images` (`size: "large"`) on `pbs.twimg.com` `Media:` links (label as your own reading, quote text verbatim, or say if no image reached you), and targeted `xsearch` (`media: true`, `depth: "quick"`) on **only 1–5 video links**. Verify Grok-cited posts with `x_post` before inventorying; label Grok's media descriptions as Grok's. Expand dominant reply trees with `x_post` (`replies`, `quotes`) or `x_search_posts` (`conversation_id:<id>`, `quotes_of_tweet_id:<id>`), noting observed limits and recovery queries. Record empty operators/thresholds/windows as negative evidence.
+## Check trend coverage
 
-## Tool cheat sheet
+For a growth claim, use `x_count_posts` over two adjacent, equal periods with identical terms and filters. Compare complete UTC buckets only. Give dates and absolute counts, omit percentage growth from zero, and flag gaps. Sample posts from both periods. Distinguish independent tests from many people quoting one launch. Counts describe matching posts. Search can return a different sample, and neither measures adoption.
 
-| Need | Action | Key usage |
-| --- | --- | --- |
-| Cheap historical baseline (>24 h) | `x_web_search` | 1 ScrapeCreators credit/page (`cursor` 1–11); skip for <24 h. |
-| Recent (<24 h), operators, archive, `lang:` | `x_search_posts`, `x_count_posts` | 100% yield; `sort: "recency"`/`"relevancy"`, `archive: true`; `x_count_posts` maps volume. |
-| Verify leads, threads, Communities | `x_post`, `x_explore`, `x_community` | Verify Grok leads; expand dominant threads; labeled Community passes. |
-| Photos & videos | `x_images`, `xsearch` | Free `x_images` (`size: "large"`); targeted `xsearch` (`media: true`, `depth: "quick"`) on 1–5 video links. |
-| Semantic discovery (max 4 passes) | `xsearch` | `mode: "semantic"` (`media` off, auto-`quick`); at most one `depth: "max"` final sweep. |
+For geographic trends, `x_explore` with `kind: "trends"` and `woeid` gives a snapshot. The 24-hour counts include reposts, may lag by about ten minutes and are omitted below 1,000. For named topics, `x_news` can supply clustered post IDs. Pick a few relevant originals, including dissent, and verify their dates.
 
-Read [the worked playbooks and operator reference](references/playbooks.md) via `method({ name: "x-breadth", file: "references/playbooks.md" })` for the worked multi-pass JSON sequence (`pass-1` through `pass-5`+), full X API vs Grok operator tables, TikHub/sign-in fallbacks, and `previousResponseId` / `recoverResponseId` mechanics.
+Read the [worked playbooks](references/playbooks.md) with `method({ name: "x-breadth", file: "references/playbooks.md" })` for examples, operator syntax, and Grok recovery.
 
 ## Build the inventory
 
-Before saving, deduplicate by post ID, verify every quote against the text X returned, every handle against its post, and every metric against tool output. A number that appears only in Grok's text is Grok's statement; label it. An absence claim must name the exact query, filters, and window. Drop or label anything that fails verification.
+Before saving, deduplicate by post ID. Group recurring references to the same project, paper, announcement or demo. Keep genuinely distinct tests and dissent. Verify every quote against the returned text, every handle against its post and every metric against tool output. A number that appears only in Grok's text is Grok's statement; label it. An absence claim must name the exact query, filters, and window. Drop or label anything that fails verification.
 
 Never adjudicate, rank truth, or write “the evidence shows.” Report both sides of disputes without ruling. Never turn a low-reach post into a community claim. Never fabricate or pad thin coverage.
 
@@ -108,6 +99,6 @@ In `strongest_findings`, name the best-sourced posts, not conclusions. Include:
 
 The save refuses a report that does not begin with the `source_card` block or lacks `## Summary` or any of these audit sections.
 
-Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-breadth"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. When the report cites a retained response, name its receipt id: a receipt's `raw` path is relative to its session folder, not to the dig folder; the call's result links the retained original, and `library_list` returns its library-relative `rawFile`. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
+Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-breadth"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. Cite retained originals by receipt id. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
 
 Return the exact `Primary artifact:` path that `research_save` printed, the status (`complete`, `partial` or `failed`), and a short coverage summary. The summary is only a pointer: the parent reads the full report and checks the retained evidence itself. If the save is skipped or fails, return that status and no path; never fabricate one.

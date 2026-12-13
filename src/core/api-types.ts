@@ -5,6 +5,7 @@ import type { ActiveCall, DigEvent } from "./progress.ts";
 import type { SearchResponse } from "./search.ts";
 import type { AccountStatus, SetupSnapshot, SourceStatus } from "./setup.ts";
 import type { LedgerJob, PendingApproval } from "./workflow.ts";
+import type { UsageSummary } from "../ui/usage.ts";
 
 /**
  * Shared HTTP & SSE contract between Dig 2.0's Effect HttpApi backend (`src/service/`)
@@ -33,7 +34,8 @@ export interface LibrarySnapshotResponse {
   readonly library: string;
   readonly configPath: string;
   readonly keysPath: string;
-  readonly items: readonly LibraryDigItem[];
+  readonly items: readonly (LibraryDigItem & { readonly callCost?: CostSummary })[];
+  readonly usage?: Readonly<Record<number, UsageSummary>>;
   readonly live: readonly Receipt[];
   readonly running: readonly LedgerJob[];
   readonly activeCalls: readonly ActiveCall[];
@@ -98,7 +100,7 @@ export interface LibrarySearchRequest {
   readonly project?: string;
   readonly dig?: string;
   readonly source?: string;
-  readonly mode?: "auto" | "hybrid" | "keyword" | "semantic";
+  readonly mode?: "auto" | "hybrid" | "keyword";
   readonly limit?: number;
 }
 

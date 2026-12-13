@@ -1027,6 +1027,10 @@ export const xsearchAction = defineAction({
     "and recoverResponseId reads a stored pass later, free, without running a search.",
   schema: XSearchSchema,
   slow: true,
+  requestIdentity: ({ passLabel: _label, ...args }) => {
+    const storedId = args.recoverResponseId?.trim();
+    return storedId ? { args: { recoverResponseId: storedId }, poll: true } : { args };
+  },
   billing: meteredBilling<Schema.Schema.Type<typeof XSearchSchema>>(
     "USD",
     (body) => reportedUsd(body),
@@ -1210,7 +1214,7 @@ export const xsearchAction = defineAction({
         requestBody.previous_response_id = args.previousResponseId;
       }
 
-      let postResult = yield* postResponsesStream({
+      const send = () => postResponsesStream({
         apiKey,
         requestBody,
         signal: ctx.signal,
@@ -1219,6 +1223,7 @@ export const xsearchAction = defineAction({
         onRemoteJobId: ctx.reportRemoteJobId,
         allowRecovery: requestBody.store !== false,
       });
+      let postResult = yield* send();
       for (let retries = 0; postResult.kind === "http_error" && retries < 2; retries += 1) {
         if (shouldRetryWithoutStorage(postResult.status, postResult.errorText) && requestBody.store !== false) {
           if (requestBody.previous_response_id) {
@@ -1240,14 +1245,7 @@ export const xsearchAction = defineAction({
             `${parseError(postResult.status, postResult.errorText)} (status ${postResult.status})`,
           );
         }
-        postResult = yield* postResponsesStream({
-          apiKey,
-          requestBody,
-          signal: ctx.signal,
-          keep,
-          onProgress: ctx.progress,
-          allowRecovery: requestBody.store !== false,
-        });
+        postResult = yield* send();
       }
 
       if (postResult.kind === "cancelled") return outcome("cancelled", "Research call cancelled");

@@ -40,10 +40,11 @@ import {
   LibraryService,
   NO_DIG,
   TOPIC_VOLATILITIES,
-  createProjectMatcher,
-  handleOf,
+  filterLibrary,
   libraryUri,
 } from "../core/library.ts";
+import { costSummary } from "../core/cost.ts";
+import { frontMatter, reportParts } from "../core/markdown.ts";
 import { isUnpaidCall, type SourcePlugin, type ToolProgress } from "../core/plugin.ts";
 import { ProgressHub, type LiveProgress } from "../core/progress.ts";
 import type { DigManagedRuntime } from "../core/runtime.ts";
@@ -55,7 +56,7 @@ import {
   KEEP_MS,
   OPEN_CODE_MS,
   POLL_MS,
-  argsHash,
+  jobIdentity,
   askTimeoutMs,
   inlineWaitMs,
   keyCodeMs,
@@ -439,7 +440,8 @@ function withLeadingLine(base: CallToolResult, line: string): CallToolResult {
 const repeatedJobResult = (job: LedgerJob): CallToolResult =>
   withLeadingLine(
     jobResultContent(job),
-    `This is the result of an identical call that finished at ${job.finishedAt ?? job.lastUpdatedAt} (job ${job.id}); no request was sent now. To send it again, and be charged again, repeat the call with fresh: true.`,
+    `This is the result of an identical call that finished at ${job.finishedAt ?? job.lastUpdatedAt} (job ${job.id}). No request was sent now. ` +
+      (job.isPaid ? "A new request with fresh: true may incur another charge." : "Use fresh: true for a new free read."),
   );
 
 function stillRunningResult(job: LedgerJob, progress?: LiveProgress): CallToolResult {
@@ -840,13 +842,18 @@ const ResearchSaveOutput = toMcpSchema(
   }),
 );
 
+const libraryPagination = {
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+};
+
 const LibraryListInput = toMcpSchema(
   Schema.Struct({
     project: Schema.optionalKey(ProjectString),
     source: Schema.optionalKey(SourceIdLiteral),
     query: Schema.optionalKey(Schema.String),
-    offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+    compact: Schema.optionalKey(Schema.Boolean.annotate({ description: "Use true for discovery cards without receipt bodies." })),
+    ...libraryPagination,
   }),
 );
 
@@ -863,6 +870,7 @@ const LibraryListOutput = toMcpSchema(
     ),
     total: Schema.Int,
     nextOffset: Schema.NullOr(Schema.Int),
+    nextLiveOffset: Schema.NullOr(Schema.Int),
     live: Schema.Array(Schema.Struct({ id: Schema.String })),
     liveTotal: Schema.Int,
   }),
@@ -1139,7 +1147,7 @@ async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string):
             helper: m.helper,
             tools: m.helper
               ? ["library_read"]
-              : ["source_info", "library_list", "library_search", "library_read", "research_save", ...actionNames],
+              : ["source_info", "library_list", "library_detail", "library_receipts", "library_search", "library_read", "research_save", ...actionNames],
             workerDefault: {
               model: g.model,
               effort: g.effort,
@@ -1213,7 +1221,7 @@ async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string):
 
 async function listedResources(runtime: DigManagedRuntime) {
   const { items } = await runtime.runPromise(
-    Effect.flatMap(LibraryService, (lib) => lib.listLibrary()),
+    Effect.flatMap(LibraryService, (lib) => lib.listLibrary({ compact: true })),
   );
   const entries: { file: string; at: number; title: string; description: string }[] = [];
   const toTime = (value: unknown, fallback: unknown) => {
@@ -1232,6 +1240,7 @@ async function listedResources(runtime: DigManagedRuntime) {
       });
     }
     for (const report of item.reportDetails) {
+      if (report.superseded) continue;
       entries.push({
         file: report.file,
         at: toTime(report.at, item.startedAt),
@@ -1515,12 +1524,12 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
     {
       title: "Find retained research",
       description:
-        "Bounded discovery of saved questions, each with its dig handle. query matches titles and report Summary snippets, not full-text evidence. Read chosen reports completely with library_read before relying on them.",
+        "Discover saved questions. Prefer compact: true for titles, dates, current summaries, sources and counts. Use library_detail and library_receipts on selected digs. Omit compact for legacy full cards. query matches titles and summaries. Use library_search for full text.",
       inputSchema: LibraryListInput,
       outputSchema: LibraryListOutput,
       annotations: READ_ONLY,
     },
-    async ({ project, source, query, offset = 0, limit = 20 }) => {
+    async ({ project, source, query, compact = false, offset = 0, limit = 20 }) => {
       try {
         if (project && !isAbsolute(project)) {
           return refused("project must be an explicit absolute project directory.");
@@ -1529,52 +1538,119 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
           Effect.gen(function* () {
             const cfgSvc = yield* ConfigService;
             const libSvc = yield* LibraryService;
-            return { cfg: yield* cfgSvc.load(), listing: yield* libSvc.listLibrary() };
+            return { cfg: yield* cfgSvc.load(), listing: yield* libSvc.listLibrary({ compact }) };
           }),
         );
-        const needle = query?.toLowerCase();
-        const matcher = project ? await createProjectMatcher(project) : null;
-        const items: Array<(typeof listing.items)[number]> = [];
-        for (const item of listing.items) {
-          if (matcher && !(await matcher.matchesProject(item.project))) continue;
-          if (
-            source &&
-            !item.sources.includes(source) &&
-            !item.calls.some((call) => call.source === source)
-          ) {
-            continue;
-          }
-          if (
-            needle &&
-            ![item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
-              .join("\n")
-              .toLowerCase()
-              .includes(needle)
-          ) {
-            continue;
-          }
-          items.push(item);
-        }
-        const live = listing.live.filter(
-          (call) =>
-            (!matcher || matcher.matchesFolder(call.projectFolder)) &&
-            (!source || call.source === source),
-        );
-        const page = items
-          .slice(offset, offset + limit)
-          .map((item) => ({ ...item, dig: handleOf(item.project, item.id) }));
+        const { items, live } = await filterLibrary(listing, { project, source, query });
+        const page = items.slice(offset, offset + limit);
+        const activity = live.slice(offset, offset + limit);
         const nextOffset = offset + limit < items.length ? offset + limit : null;
         return reply(
           {
             library: cfg.library,
             configPath: cfg.path,
-            items: page,
+            items: compact ? page.map((item) => ({
+              id: item.id, dig: item.dig, project: item.project, title: item.title, snippet: item.snippet,
+              status: item.status, startedAt: item.startedAt, finishedAt: item.finishedAt,
+              sources: [...new Set([...item.sources, ...item.callSources])],
+              callCount: item.callCount, reportCount: item.reports.length, hasAnswer: Boolean(item.answer),
+            })) : page,
             total: items.length,
             nextOffset,
-            live: live.slice(0, limit),
+            live: compact ? activity.map(({ id, at, source, tool, status, rawFile }) =>
+              ({ id, at, source, tool, status, rawFile })) : activity,
+            nextLiveOffset: offset + limit < live.length ? offset + limit : null,
             liveTotal: live.length,
           },
           `${page.length} of ${items.length} saved questions${nextOffset === null ? "" : `; continue at offset ${nextOffset}`}; ${live.length} unclaimed retrievals.`,
+        );
+      } catch (error) {
+        return refused(errorText(error));
+      }
+    },
+  );
+
+  const getDig = async (dig: string) => {
+    const listing = await runtime.runPromise(Effect.flatMap(LibraryService, (lib) => lib.listLibrary({ dig })));
+    if (!listing.items.length) throw new Error(NO_DIG);
+    return listing.items[0];
+  };
+
+  server.registerTool(
+    "library_detail",
+    {
+      title: "Inspect a saved dig",
+      description:
+        "One dig’s question, answer path, current reports, corrections, follow-up excerpts and retrieval totals. Use library_receipts for originals and library_read for full reports.",
+      inputSchema: toMcpSchema(Schema.Struct({ dig: DigHandleString })),
+      outputSchema: toMcpSchema(Schema.Struct({
+        dig: Schema.String,
+        reports: Schema.Array(Schema.String),
+        reportDetails: Schema.Array(Schema.Struct({ file: Schema.String, superseded: Schema.Boolean })),
+        callCount: Schema.Int,
+        answer: Schema.NullOr(Schema.String),
+      })),
+      annotations: READ_ONLY,
+    },
+    async ({ dig }) => {
+      try {
+        const { calls, reportDetails, ...summary } = await getDig(dig);
+        const details = await runtime.runPromise(
+          Effect.gen(function* () {
+            const library = yield* LibraryService;
+            return yield* Effect.forEach(reportDetails, (report) => Effect.gen(function* () {
+              if (report.superseded) return report;
+              const file = yield* library.readFile(report.file, 0, Number.MAX_SAFE_INTEGER);
+              const followUp = reportParts(frontMatter(file.text).body).followUp;
+              return { ...report, followUp: followUp.slice(0, 800), followUpTruncated: followUp.length > 800 };
+            }));
+          }),
+        );
+        return reply(
+          { ...summary, reportDetails: details, cost: costSummary(calls) },
+          `${summary.reports.length} current reports · ${calls.length} calls · ${summary.status}. Read reports with library_read.`,
+        );
+      } catch (error) {
+        return refused(errorText(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    "library_receipts",
+    {
+      title: "Find calls and originals in a dig",
+      description:
+        "Page through one dig's call receipts, oldest first. Filter by source, tool, status or receipt id. Pass rawFile to library_read for original evidence.",
+      inputSchema: toMcpSchema(Schema.Struct({
+        dig: DigHandleString,
+        source: Schema.optionalKey(Schema.String),
+        tool: Schema.optionalKey(Schema.String),
+        status: Schema.optionalKey(Schema.String),
+        id: Schema.optionalKey(Schema.String),
+        ...libraryPagination,
+      })),
+      outputSchema: toMcpSchema(Schema.Struct({
+        dig: Schema.String,
+        calls: Schema.Array(Schema.Struct({ id: Schema.String, rawFile: Schema.NullOr(Schema.String) })),
+        total: Schema.Int,
+        nextOffset: Schema.NullOr(Schema.Int),
+      })),
+      annotations: READ_ONLY,
+    },
+    async ({ dig, source, tool, status, id, offset = 0, limit = 20 }) => {
+      try {
+        const item = await getDig(dig);
+        const matches = item.calls.filter((call) =>
+          (source === undefined || source === call.source) &&
+          (tool === undefined || tool === call.tool) &&
+          (status === undefined || status === call.status) &&
+          (id === undefined || id === call.id));
+        const calls = matches.slice(offset, offset + limit);
+        const nextOffset = offset + limit < matches.length ? offset + limit : null;
+        return reply(
+          { dig, calls, total: matches.length, nextOffset },
+          `${calls.length} of ${matches.length} receipts${nextOffset === null ? "" : `; continue at offset ${nextOffset}`}.`,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -2152,12 +2228,12 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
           const { action, args } = parsed;
           const fresh = input.fresh === true;
           const unpaid = isUnpaidCall(action, args);
-          const hash = argsHash(args);
+          const { hash, previousHash, poll } = jobIdentity(action, args);
 
           // Check existing reusable job before running spend gate (a reused result pays nothing!).
           const reusable = await runtime.runPromise(
             Effect.flatMap(ExecutionService, (exec) =>
-              exec.findReusableJob(dig.handle, action.name, hash, fresh),
+              exec.findReusableJob(dig.handle, action.name, hash, fresh || poll, previousHash),
             ),
           );
           if (reusable && reusable.status !== "working" && reusable.status !== "pending_approval") {

@@ -93,9 +93,9 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 41 methods · 96 actions · 44 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 41 methods · 96 actions · 46 tools the model sees, with every source on**
 
-Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 12 core Dig tools (including `open_library` and `method`).
+Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 14 core Dig tools (including `open_library` and `method`).
 
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Source | What you get |
 | :---: | --- | --- |
@@ -141,12 +141,18 @@ The two shared tools work alongside any source: **Video analysis** inspects a vi
 
 Ask for a method by name (“use Dig's x-judge method”) or let the assistant choose. Earlier research is reused: ask the assistant to find what you already researched about a topic.
 
+For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
+
+To revisit evidence, start with `library_list({ compact: true })`. Use `library_detail` for one question’s reports and follow-ups, `library_receipts` for a page of calls, and `library_read` to read each original. Omitting `compact` keeps the full cards available to existing clients.
+
 ## Cost
 
 - **Receipts.** Every call records what the provider reported it cost, in the provider's own units: US dollars, Firecrawl, ScrapeCreators or Scrape.do credits, OpenAlex credits, X post and account reads. Units are never converted or added together. A cost the provider did not report is unknown, never zero.
 - **Running cost.** Every result says what the call cost and what its dig has cost so far.
 - **Spending caps.** `[spend]` supports independent per-dig caps without converting between units: `dig_ceiling_usd` (US dollars), `ask_above_usd` (ask before a paid call at or above its typical cost or unpriced), `max_credits`, `max_x_post_reads`, `max_x_account_reads`, and `max_unknown_calls`. When a cap triggers, Dig asks whether to raise it for that dig or stop.
 - **No double charge.** `PaidHttp` never retries failed paid requests, and an atomic SQLite ledger deduplicates concurrent or recent (10-minute) identical calls unless `fresh: true` is explicitly passed.
+
+When a dig has a spending ceiling, distinct paid calls in that dig wait for the prior charge to settle. Each new call checks recorded totals. An individual call can cross a threshold because the provider may disclose the cost only afterward.
 
 Each provider bills you directly, separately from your ChatGPT or Claude plan. Dig does not count your assistant's own model use.
 

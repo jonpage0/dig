@@ -58,15 +58,36 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchLibrary(): Promise<LibrarySnapshotResponse> {
-  return requestJson<LibrarySnapshotResponse>("/api/library", { method: "GET" });
+export function fetchLibrary(scope = "all", signal?: AbortSignal): Promise<LibrarySnapshotResponse> {
+  const query = scope === "all" ? "" : `?scope=${encodeURIComponent(scope)}`;
+  return requestJson<LibrarySnapshotResponse>("/api/library" + query, { method: "GET", signal });
 }
 
-export function readLibraryFile(req: LibraryReadRequest): Promise<LibraryReadResponse> {
+export function readLibraryFile(req: LibraryReadRequest, signal?: AbortSignal): Promise<LibraryReadResponse> {
   return requestJson<LibraryReadResponse>("/api/library/read", {
     method: "POST",
+    signal,
     body: JSON.stringify(req),
   });
+}
+
+/** Only parse an original or Markdown document once every page has arrived. */
+export async function readCompleteFile(file: string, signal?: AbortSignal): Promise<string> {
+  const pages: string[] = [];
+  let offset = 0;
+  let total: number | undefined;
+  while (true) {
+    const page = await readLibraryFile({ file, offset, limit: 1_000_000 }, signal);
+    total ??= page.totalCharacters;
+    const end = offset + page.text.length;
+    if (page.offset !== offset || page.totalCharacters !== total ||
+        (page.nextOffset === null ? end !== total : page.nextOffset !== end || end <= offset)) {
+      throw new Error("File changed while reading. Reopen it to load a complete copy.");
+    }
+    pages.push(page.text);
+    if (page.nextOffset === null) return pages.join("");
+    offset = page.nextOffset;
+  }
 }
 
 export function searchLibrary(req: LibrarySearchRequest): Promise<LibrarySearchResponse> {

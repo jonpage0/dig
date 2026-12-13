@@ -41,5 +41,8 @@ test("every live check sends arguments its action Effect Schema accepts, without
     assert.ok(entry, `missing action ${tool}`);
     const decoded = decodeActionArgs(entry.action, args);
     assert.equal(decoded.ok, true, `${tool}: ${decoded.ok ? "" : decoded.error}`);
+    const extra = decodeActionArgs(entry.action, { ...args, unexpected_filter: "never drop" });
+    assert.equal(extra.ok, false, `${tool} silently accepted an unknown filter`);
+    if (!extra.ok) assert.match(extra.error, /unexpected_filter/);
   }
 });

@@ -6,6 +6,7 @@
  * while `trends`, `spaces`, and `communities` remain unknown cost.
  */
 import { Effect, Schema } from "effect";
+import { collectionIssue } from "./observations.ts";
 import type { PaidHttp } from "../../core/http.ts";
 import {
   defineAction,
@@ -376,7 +377,7 @@ export const XExploreSchema = Schema.Struct({
 export const xExploreAction = defineAction({
   name: "x_explore",
   description:
-    "Explore X by kind: trends (woeid), spaces (query, state), communities (query) or list (List id/link). " +
+    "Explore X by kind, with geographic trend snapshots (woeid), spaces (query, state), communities (query) or list (List id/link). " +
     "Trends cap at 50 (default 20); spaces, communities and list cap at 100 (default 25). Arguments that do not belong to the kind are refused. Trends, Spaces and Lists use X_BEARER_TOKEN. Communities search runs signed in when X sign-in is set (X_CONSUMER_KEY, X_CONSUMER_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET), because X serves it only to a signed-in account; otherwise it is read through TikHub (TIKHUB_API_KEY) and labelled via TikHub. Each Community comes with its link, which x_community reads. " +
     `For kind="list", ${READS_NOTE}. Trends, Spaces and Communities report no per-call charge, so their cost is recorded as unknown.`,
   schema: XExploreSchema,
@@ -450,6 +451,7 @@ export const xExploreAction = defineAction({
 
       if (kind === "trends") {
         const woeid = Number(args.woeid ?? WORLDWIDE_WOEID);
+        if (woeid <= 0) return failed("Use a positive trend location ID, or omit woeid for worldwide trends.");
         const answer = yield* xRead(
           `/2/trends/by/woeid/${woeid}`,
           { max_trends: limit ?? TRENDS_LIMIT, "trend.fields": TREND_FIELDS.join(",") },
@@ -460,17 +462,34 @@ export const xExploreAction = defineAction({
         if (!answer.ok) {
           return answer.cancelled ? outcome("cancelled", "Research call cancelled") : failed(answer.message);
         }
+        const issue = collectionIssue(answer.body);
+        if (issue) return failed(issue);
         const trends = dataItems(answer.body);
-        const place = woeid === WORLDWIDE_WOEID ? "worldwide (WOEID 1)" : `WOEID ${woeid}`;
-        if (!trends.length) return outcome("empty", `X returned no trends for ${place}.`, { kind, items: 0 });
+        if (trends.some((trend) => !str(trend.trend_name))) return failed("X returned a trend without a name.");
+        const location = rec(rec(answer.body.meta)?.location);
+        const actualWoeid = num(location?.woeid) ?? woeid;
+        const name = str(location?.name) ?? (actualWoeid === WORLDWIDE_WOEID ? "worldwide" : null);
+        const place = name ? `${name} (WOEID ${actualWoeid})` : `WOEID ${actualWoeid}`;
+        const details = { kind, woeid: actualWoeid, items: trends.length };
+        if (actualWoeid !== woeid) {
+          return outcome("failed", `X returned trends for ${place} instead of the requested WOEID ${woeid}.`, details);
+        }
+        if (!trends.length) return outcome("empty", `X returned no trends for ${place}.`, details);
         const lines = trends.map((trend, index) => {
           const posts = num(trend.tweet_count ?? trend.post_count);
-          return `${index + 1}. ${String(trend.trend_name ?? "(unnamed)")}${posts === null ? "" : ` — ${count(posts, "post", "posts")}`}`;
+          const volume = posts === null || posts < 0 || !Number.isSafeInteger(posts)
+            ? "count unavailable" : count(posts, "post", "posts");
+          return `${index + 1}. ${str(trend.trend_name) ?? "(unnamed)"} — ${volume}`;
         });
         return withProblem(
           answer.problem,
-          [`X trends ${place}: ${count(trends.length, "trend", "trends")}.`, "", ...lines].join("\n"),
-          { kind, items: trends.length },
+          [
+            `X trends for ${place}: ${count(trends.length, "trend", "trends")}.`,
+            "Snapshot only. Counts include reposts over the last 24 hours, can lag by about 10 minutes, and are omitted below 1,000 posts.",
+            "",
+            ...lines,
+          ].join("\n"),
+          details,
         );
       }
 

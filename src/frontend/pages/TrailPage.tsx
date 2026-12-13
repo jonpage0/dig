@@ -12,13 +12,13 @@ import {
   duration,
   plural,
 } from "../../ui/format.ts";
-import { readLibraryFile } from "../api/client.ts";
 import {
   digRouteParams,
   libraryAtom,
   liveProgressAtom,
   resultData,
   sseStatusAtom,
+  useResearchFile,
 } from "../state/atoms.ts";
 import { useActiveActivity, useDigCatalog, useSourceLogoMap } from "../state/catalog.ts";
 import { RawEvidenceView } from "../components/RawEvidenceView.tsx";
@@ -79,39 +79,9 @@ export function TrailPage() {
 
   // Modal inspection for retained raw JSON.
   const [inspectReceipt, setInspectReceipt] = useState<Receipt | null>(null);
-  const [rawLoading, setRawLoading] = useState(false);
-  const [rawText, setRawText] = useState<string | null>(null);
-  const [rawError, setRawError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const rawFile = inspectReceipt?.rawFile ?? null;
-    if (!rawFile) {
-      setRawText(null);
-      setRawError(null);
-      setRawLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setRawLoading(true);
-    setRawText(null);
-    setRawError(null);
-    readLibraryFile({ file: rawFile, offset: 0, limit: 500_000 })
-      .then((res) => {
-        if (!cancelled) {
-          setRawText(res.text);
-          setRawLoading(false);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setRawError(err instanceof Error ? err.message : "Could not read original response.");
-          setRawLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [inspectReceipt]);
+  const original = useResearchFile(inspectReceipt?.rawFile ?? null);
+  const [receiptLimit, setReceiptLimit] = useState(80);
+  useEffect(() => setReceiptLimit(80), [digFilter, sourceFilter, statusFilter]);
 
   const allReceipts = useMemo<readonly TrailReceiptEntry[]>(() => {
     if (!snapshot) return [];
@@ -415,7 +385,7 @@ export function TrailPage() {
               Recent retrievals
             </h2>
             <p className="m-0 text-xs text-muted-foreground">
-              {plural(filteredReceipts.length, "receipt")} shown
+              {Math.min(filteredReceipts.length, receiptLimit)} of {plural(filteredReceipts.length, "receipt")} shown
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -458,7 +428,7 @@ export function TrailPage() {
           </Frame>
         ) : (
           <div className="space-y-2.5">
-            {filteredReceipts.slice(0, 80).map((entry, idx) => {
+            {filteredReceipts.slice(0, receiptLimit).map((entry, idx) => {
               const { receipt } = entry;
               const summary = costSummary([receipt]);
               const hasArgs = receipt.args && Object.keys(receipt.args).length > 0;
@@ -545,6 +515,11 @@ export function TrailPage() {
                 </article>
               );
             })}
+            {filteredReceipts.length > receiptLimit && (
+              <Button variant="outline" size="sm" onClick={() => setReceiptLimit((limit) => limit + 80)}>
+                Show more retrievals
+              </Button>
+            )}
           </div>
         )}
       </section>
@@ -561,16 +536,17 @@ export function TrailPage() {
         }
         description={inspectReceipt?.rawFile ?? inspectReceipt?.raw}
       >
-        {rawLoading ? (
+        {original?.loading ? (
           <p className="m-0 text-sm text-muted-foreground">Reading retained original response…</p>
-        ) : rawError ? (
+        ) : original?.error ? (
           <p role="alert" className="m-0 text-sm text-destructive">
-            {rawError}
+            {original.error}
           </p>
-        ) : rawText !== null && inspectReceipt?.rawFile ? (
+        ) : original?.text != null && inspectReceipt?.rawFile ? (
           <RawEvidenceView
             file={inspectReceipt.rawFile}
-            text={rawText}
+            key={original.file}
+            text={original.text}
             receipt={inspectReceipt}
             catalog={catalog}
           />

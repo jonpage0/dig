@@ -28,7 +28,7 @@ import {
 import { ConfigService, stateDirectory, tempDirectory } from "../core/config.ts";
 import { costSummary } from "../core/cost.ts";
 import { errorMessage } from "../core/errors.ts";
-import { LibraryService, createProjectMatcher, handleOf } from "../core/library.ts";
+import { LibraryService, filterLibrary } from "../core/library.ts";
 import { bootDigRuntime } from "../core/runtime.ts";
 import { SearchService, type SearchMode } from "../core/search.ts";
 import { SETUP_PRESETS } from "../core/setup.ts";
@@ -545,36 +545,8 @@ const listCmd = Command.make(
               return { cfg: yield* c.load(), data: yield* lib.listLibrary() };
             }),
           );
-          const matcher = proj ? await createProjectMatcher(proj) : null;
-          const items: Array<(typeof data.items)[number]> = [];
-          for (const item of data.items) {
-            if (matcher && !(await matcher.matchesProject(item.project))) continue;
-            if (
-              src &&
-              !item.sources.includes(src) &&
-              !item.calls.some((call) => call.source === src)
-            ) {
-              continue;
-            }
-            if (
-              needle &&
-              ![item.title, item.snippet, ...item.reportDetails.map((r) => r.summary)]
-                .join("\n")
-                .toLowerCase()
-                .includes(needle)
-            ) {
-              continue;
-            }
-            items.push(item);
-          }
-          const live = data.live.filter(
-            (call) =>
-              (!matcher || matcher.matchesFolder(call.projectFolder)) &&
-              (!src || call.source === src),
-          );
-          const page = items
-            .slice(offset, offset + limit)
-            .map((item) => ({ ...item, dig: handleOf(item.project, item.id) }));
+          const { items, live } = await filterLibrary(data, { project: proj, source: src, query: needle });
+          const page = items.slice(offset, offset + limit);
           const nextOffset = offset + limit < items.length ? offset + limit : null;
 
           if (json) {
@@ -586,7 +558,7 @@ const listCmd = Command.make(
                   items: page,
                   total: items.length,
                   nextOffset,
-                  live: live.slice(0, limit),
+                  live: live.slice(offset, offset + limit),
                   liveTotal: live.length,
                 },
                 null,
@@ -605,7 +577,7 @@ const listCmd = Command.make(
               : "";
             const meta = [
               `sources: ${item.sources.join(", ") || "none"}`,
-              `reports: ${item.reportDetails.length}`,
+              `reports: ${item.reports.length}`,
               `calls: ${item.calls.length}`,
               ...(item.startedAt ? [shortDate(item.startedAt)] : []),
               ...(cost ? [cost] : []),

@@ -50,6 +50,10 @@ export const DETAILS_LIMIT = 20_000;
 export const STOPPED =
   "The service stopped while this job was running: its request may have been sent and charged, and its cost is unknown.";
 
+// Derive the same archive identity before and after a restart, without adding a receipt field.
+const receiptForJob = (callId: string, createdAt: string): string =>
+  `c-${createdAt.replace(/[-:.TZ]/g, "")}-${createHash("sha256").update(callId).digest("hex").slice(0, 16)}`;
+
 export const inlineWaitMs = (env: NodeJS.ProcessEnv = process.env): number => {
   const raw = env.DIG_INLINE_WAIT_MS;
   const ms = Number(raw);
@@ -81,6 +85,17 @@ const canonical = (value: unknown): unknown =>
 
 export const argsHash = (args: Record<string, unknown>): string =>
   createHash("sha256").update(JSON.stringify(canonical(args))).digest("hex");
+
+export function jobIdentity(action: AnyActionDefinition, args: Record<string, unknown>) {
+  const identity = action.requestIdentity?.(args);
+  const hash = argsHash(identity?.args ?? args);
+  return {
+    hash,
+    // An identical pre-upgrade request may still be inside its reuse window.
+    previousHash: identity ? argsHash(args) : hash,
+    poll: identity?.poll === true && isUnpaidCall(action, args),
+  };
+}
 
 const toBase64Url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 
@@ -184,6 +199,12 @@ export interface SpendPromptQuestion {
   readonly bind: string;
   readonly choices: readonly { readonly value: string; readonly title: string }[];
   readonly targetRaised?: number;
+}
+
+function hasSpendingCeiling(spend: DigConfig["spend"]): boolean {
+  return spend.dig_ceiling_usd !== null || spend.max_credits !== null ||
+    spend.max_x_post_reads !== null || spend.max_x_account_reads !== null ||
+    spend.max_unknown_calls !== null;
 }
 
 export type SpendCheckResult =
@@ -324,7 +345,7 @@ export interface ExecutionServiceShape {
     readonly sourceLabel: string;
     readonly actionName: string;
     readonly args: Record<string, unknown>;
-  }) => Effect.Effect<SpendCheckResult>;
+  }) => Effect.Effect<SpendCheckResult, RefusalError>;
   /** Persist a user's spend override ("raise ceiling" or "don't ask again for this dig") in SQLite. */
   readonly applySpendOverride: (
     digHandle: string,
@@ -337,7 +358,8 @@ export interface ExecutionServiceShape {
     actionName: string,
     hash: string,
     fresh: boolean,
-  ) => Effect.Effect<LedgerJob | null>;
+    previousHash?: string,
+  ) => Effect.Effect<LedgerJob | null, RefusalError>;
   /** Get any job by id. */
   readonly getJob: (callId: string) => Effect.Effect<LedgerJob | null>;
   /** List currently running jobs. */
@@ -464,69 +486,7 @@ export function makeExecutionLayer(
         ...(row.error ? { error: String(row.error) } : {}),
       });
 
-      const markOrphanedRowFailed = (row: Record<string, unknown>, reason: string) =>
-        Effect.gen(function* () {
-          const callId = String(row.call_id);
-          const nowIso = new Date().toISOString();
-          // Atomically claim the transition from 'dispatched' -> 'failed' first so boot recovery
-          // and workflow replay can NEVER write duplicate receipts for the same crashed call.
-          const claimed = yield* sql<{ call_id: string; receipt_id: string | null }>`
-            UPDATE paid_call_ledger
-            SET status = 'failed',
-                error = ${reason},
-                last_updated_at = ${nowIso},
-                finished_at = ${nowIso}
-            WHERE call_id = ${callId} AND status = 'dispatched'
-            RETURNING call_id, receipt_id
-          `.pipe(Effect.orElseSucceed(() => [] as { call_id: string; receipt_id: string | null }[]));
-          if (claimed.length === 0) return;
 
-          let receiptId = claimed[0].receipt_id ? String(claimed[0].receipt_id) : null;
-          if (!receiptId) {
-            const digResolved = yield* Effect.result(librarySvc.resolveHandle(String(row.dig_handle)));
-            if (Result.isSuccess(digResolved)) {
-              const args = (() => {
-                try {
-                  return JSON.parse(String(row.args_redacted_json)) as Record<string, unknown>;
-                } catch {
-                  return {};
-                }
-              })();
-              const declared = (() => {
-                try {
-                  return JSON.parse(String(row.declared_json)) as string[];
-                } catch {
-                  return [];
-                }
-              })();
-              const createdMs = Date.parse(String(row.created_at));
-              const isPaidRow = Boolean(row.is_paid);
-              const recRes = yield* Effect.result(
-                librarySvc.recordCall({
-                  dig: digResolved.success,
-                  tool: String(row.tool),
-                  source: String(row.source),
-                  args,
-                  declared,
-                  at: String(row.created_at),
-                  ms: Number.isFinite(createdMs) ? Math.max(0, Date.now() - createdMs) : 0,
-                  status: "failed",
-                  cost: isPaidRow ? null : [],
-                  responses: [],
-                  error: reason,
-                }),
-              );
-              if (Result.isSuccess(recRes)) {
-                receiptId = recRes.success.id;
-                yield* sql`
-                  UPDATE paid_call_ledger
-                  SET receipt_id = ${receiptId}
-                  WHERE call_id = ${callId} AND receipt_id IS NULL
-                `.pipe(Effect.ignore);
-              }
-            }
-          }
-        });
 
       const settleEarlyFailure = (callId: string, reason: string) =>
         Effect.gen(function* () {
@@ -575,6 +535,90 @@ export function makeExecutionLayer(
           );
         },
       });
+
+      // The archive append and ledger commit are distinct durability boundaries. Look up
+      // the stable receipt first, including when recovery itself was interrupted.
+      const recoverDispatched = (row: Record<string, unknown>, reconcile = true) =>
+        Effect.gen(function* () {
+          const job = rowToJob(row);
+          const id = job.receiptId ?? receiptForJob(job.id, job.createdAt);
+          const dig = yield* librarySvc.resolveHandle(job.dig);
+          const calls = yield* librarySvc.readDigCalls(dig);
+          const saved = calls.find((call) => call.id === id);
+          const pair = actionByPair.get(`${job.source}:${job.tool}`);
+          const responses: RetainedResponse[] = [];
+          const args = JSON.parse(String(row.args_redacted_json)) as Record<string, unknown>;
+          let outcome: ActionOutcome | null = null;
+          if (saved) {
+            const failed = saved.status === "failed" || saved.status === "cancelled";
+            outcome = {
+              status: failed ? "failed" : "partial",
+              text: `Recovered a saved ${saved.status} receipt after interruption. The formatted result was lost. ` +
+                (saved.raw ? "Read the retained original." : "No original was retained."),
+              details: { cost: saved.cost, knownCost: saved.knownCost },
+            };
+          } else if (reconcile && row.remote_job_id && pair?.action.reconcile) {
+            const cfg = yield* configSvc.load();
+            outcome = yield* pair.action.reconcile(
+              String(row.remote_job_id),
+              args,
+              makeRuntimeActionContext(
+                cfg, dig, job.id,
+                (label, status, body, headers) => responses.push({ label, status, body, headers }),
+                () => {},
+                new AbortController().signal,
+              ),
+            ).pipe(
+              Effect.provideService(PaidHttp, paidHttp),
+              Effect.provideService(FreeHttp, freeHttp),
+            );
+          }
+
+          const result = outcome;
+          yield* sql.withTransaction(Effect.gen(function* () {
+            const active = yield* sql`
+              SELECT 1 FROM paid_call_ledger WHERE call_id = ${job.id} AND status = 'dispatched'
+            `;
+            if (!active.length) return;
+            const receipt = saved ?? (yield* librarySvc.recordCall({
+              callId: id,
+              dig,
+              tool: job.tool,
+              source: job.source,
+              args,
+              declared: JSON.parse(String(row.declared_json)) as string[],
+              at: job.createdAt,
+              ms: Math.max(0, Date.now() - Date.parse(job.createdAt)),
+              status: result?.status ?? "failed",
+              cost: job.isPaid ? result?.details?.cost ?? null : [],
+              knownCost: result?.details?.knownCost,
+              responses,
+              error: result ? undefined : STOPPED,
+            }));
+            const formatted = result ? formatToolResult({
+              sourceLabel: pair?.plugin.label ?? job.source,
+              actionName: job.tool,
+              dig,
+              outcome: result,
+              receipt,
+              retentionError: null,
+              digCost: yield* librarySvc.digSpend(dig),
+            }) : null;
+            const status = receipt.status === "cancelled" ? "cancelled" :
+              receipt.status === "failed" ? "failed" : "completed";
+            const now = new Date().toISOString();
+            yield* sql`
+              UPDATE paid_call_ledger
+              SET status = ${status}, receipt_id = ${receipt.id},
+                  cost_json = ${JSON.stringify(receipt.cost)},
+                  known_cost_json = ${receipt.knownCost ? JSON.stringify(receipt.knownCost) : null},
+                  outcome_json = ${formatted ? JSON.stringify(formatted) : null},
+                  error = ${receipt.error ?? null}, last_updated_at = ${now}, finished_at = ${now}
+              WHERE call_id = ${job.id} AND status = 'dispatched'
+            `;
+          }));
+        }).pipe(Effect.catch(() => settleEarlyFailure(String(row.call_id),
+          "Recovery could not verify the existing receipt. The request may have been charged and was not repeated.")));
 
       /**
        * Register `ProviderCallWorkflow` handler with the in-memory `WorkflowEngine`.
@@ -643,7 +687,7 @@ export function makeExecutionLayer(
                       SET status = 'dispatched', dispatched_at = ${now}, last_updated_at = ${now}
                       WHERE call_id = ${payload.callId}
                     `;
-                    return { action: "dispatch" as const };
+                    return { action: "dispatch" as const, receiptId: receiptForJob(payload.callId, String(existing.created_at)) };
                   }
 
                   // Already `dispatched`! A crash occurred mid-request. NEVER re-send HTTP!
@@ -676,100 +720,14 @@ export function makeExecutionLayer(
             }
 
             if (claim.action === "crash_replay") {
-              const remoteId = claim.row.remote_job_id ? String(claim.row.remote_job_id) : null;
-              if (remoteId && action.reconcile) {
-                const controller = new AbortController();
-                const responses: RetainedResponse[] = [];
-                const reconciled = yield* action
-                  .reconcile(
-                    remoteId,
-                    args,
-                    makeRuntimeActionContext(
-                      cfg,
-                      dig,
-                      payload.callId,
-                      (label, status, body, headers) => {
-                        responses.push({ label, status, body, ...(headers ? { headers } : {}) });
-                      },
-                      () => {},
-                      controller.signal,
-                    ),
-                  )
-                  .pipe(
-                    Effect.provideService(PaidHttp, paidHttp),
-                    Effect.provideService(FreeHttp, freeHttp),
-                  );
-                if (reconciled) {
-                  const finishedAt = new Date().toISOString();
-                  const claimed = yield* sql<{ call_id: string }>`
-                    UPDATE paid_call_ledger
-                    SET status = 'completed', last_updated_at = ${finishedAt}, finished_at = ${finishedAt}
-                    WHERE call_id = ${payload.callId} AND status = 'dispatched'
-                    RETURNING call_id
-                  `.pipe(Effect.orElseSucceed(() => [] as { call_id: string }[]));
-                  if (claimed.length === 0) {
-                    const settled = yield* getJob(payload.callId);
-                    return {
-                      callId: payload.callId,
-                      status: settled?.status ?? "failed",
-                      receiptId: settled?.receiptId ?? null,
-                      resultJson: settled?.result ? JSON.stringify(settled.result) : null,
-                      error: settled?.error ?? null,
-                    };
-                  }
-                  const rec = yield* Effect.result(
-                    librarySvc.recordCall({
-                      dig,
-                      tool: action.name,
-                      source: plugin.id,
-                      args,
-                      at: String(claim.row.created_at),
-                      ms: Math.max(0, Date.now() - Date.parse(String(claim.row.created_at))),
-                      status: reconciled.status,
-                      cost: reconciled.details?.cost ?? null,
-                      knownCost: reconciled.details?.knownCost,
-                      responses,
-                    }),
-                  );
-                  const digCost = yield* Effect.result(librarySvc.digSpend(dig));
-                  const formatted = formatToolResult({
-                    sourceLabel: plugin.label,
-                    actionName: action.name,
-                    dig,
-                    outcome: reconciled,
-                    receipt: Result.isSuccess(rec) ? rec.success : null,
-                    retentionError: Result.isFailure(rec) ? rec.failure.message : null,
-                    digCost: Result.isSuccess(digCost) ? digCost.success : null,
-                  });
-                  yield* sql`
-                    UPDATE paid_call_ledger
-                    SET status = 'completed',
-                        receipt_id = ${Result.isSuccess(rec) ? rec.success.id : null},
-                        outcome_json = ${JSON.stringify(formatted)},
-                        last_updated_at = ${finishedAt},
-                        finished_at = ${finishedAt}
-                    WHERE call_id = ${payload.callId}
-                  `.pipe(Effect.ignore);
-                  return {
-                    callId: payload.callId,
-                    status: "completed",
-                    receiptId: Result.isSuccess(rec) ? rec.success.id : null,
-                    resultJson: JSON.stringify(formatted),
-                    error: null,
-                  };
-                }
-              }
-
-              yield* markOrphanedRowFailed(claim.row, STOPPED);
-              const updated = yield* sql<Record<string, unknown>>`
-                SELECT receipt_id FROM paid_call_ledger WHERE call_id = ${payload.callId}
-              `.pipe(Effect.orElseSucceed(() => [] as Record<string, unknown>[]));
+              yield* recoverDispatched(claim.row);
+              const settled = yield* getJob(payload.callId);
               return {
                 callId: payload.callId,
-                status: "failed",
-                receiptId: updated[0]?.receipt_id ? String(updated[0].receipt_id) : null,
-                resultJson: null,
-                error: STOPPED,
+                status: settled?.status ?? "failed",
+                receiptId: settled?.receiptId ?? null,
+                resultJson: settled?.result ? JSON.stringify(settled.result) : null,
+                error: settled?.error ?? null,
               };
             }
 
@@ -815,6 +773,7 @@ export function makeExecutionLayer(
               );
               const recRes = yield* Effect.result(
                 librarySvc.recordCall({
+                  callId: claim.receiptId,
                   dig,
                   tool: action.name,
                   source: plugin.id,
@@ -889,7 +848,7 @@ export function makeExecutionLayer(
                         yield* hub.finish(payload.callId, "failed");
                         return;
                       }
-                      yield* markOrphanedRowFailed(row, STOPPED);
+                      yield* recoverDispatched(row, false);
                       yield* hub.finish(payload.callId, "failed");
                     } else if (curStatus === "pending_approval") {
                       const nowIso = new Date().toISOString();
@@ -930,88 +889,7 @@ export function makeExecutionLayer(
           const rows = yield* sql<Record<string, unknown>>`
             SELECT * FROM paid_call_ledger WHERE status = 'dispatched'
           `.pipe(Effect.orElseSucceed(() => [] as Record<string, unknown>[]));
-          const cfgRes = yield* Effect.result(configSvc.load());
-          for (const row of rows) {
-            const remoteId = row.remote_job_id ? String(row.remote_job_id) : null;
-            const pair = actionByPair.get(`${String(row.source)}:${String(row.tool)}`);
-            if (remoteId && pair?.action.reconcile && Result.isSuccess(cfgRes)) {
-              const digRes = yield* Effect.result(librarySvc.resolveHandle(String(row.dig_handle)));
-              if (Result.isSuccess(digRes)) {
-                const responses: RetainedResponse[] = [];
-                const args = (() => {
-                  try {
-                    return JSON.parse(String(row.args_redacted_json)) as Record<string, unknown>;
-                  } catch {
-                    return {};
-                  }
-                })();
-                const recOut = yield* Effect.result(
-                  pair.action
-                    .reconcile(
-                      remoteId,
-                      args,
-                      makeRuntimeActionContext(
-                        cfgRes.success,
-                        digRes.success,
-                        String(row.call_id),
-                        (label, status, body, headers) => {
-                          responses.push({ label, status, body, ...(headers ? { headers } : {}) });
-                        },
-                        () => {},
-                        new AbortController().signal,
-                      ),
-                    )
-                    .pipe(
-                      Effect.provideService(PaidHttp, paidHttp),
-                      Effect.provideService(FreeHttp, freeHttp),
-                    ),
-                );
-                if (Result.isSuccess(recOut) && recOut.success) {
-                  const finishedAt = new Date().toISOString();
-                  const claimed = yield* sql<{ call_id: string }>`
-                    UPDATE paid_call_ledger
-                    SET status = 'completed', last_updated_at = ${finishedAt}, finished_at = ${finishedAt}
-                    WHERE call_id = ${String(row.call_id)} AND status = 'dispatched'
-                    RETURNING call_id
-                  `.pipe(Effect.orElseSucceed(() => [] as { call_id: string }[]));
-                  if (claimed.length > 0) {
-                    const rec = yield* Effect.result(
-                      librarySvc.recordCall({
-                        dig: digRes.success,
-                        tool: pair.action.name,
-                        source: pair.plugin.id,
-                        args,
-                        at: String(row.created_at),
-                        ms: Math.max(0, Date.now() - Date.parse(String(row.created_at))),
-                        status: recOut.success.status,
-                        cost: recOut.success.details?.cost ?? null,
-                        knownCost: recOut.success.details?.knownCost,
-                        responses,
-                      }),
-                    );
-                    const digCost = yield* Effect.result(librarySvc.digSpend(digRes.success));
-                    const formatted = formatToolResult({
-                      sourceLabel: pair.plugin.label,
-                      actionName: pair.action.name,
-                      dig: digRes.success,
-                      outcome: recOut.success,
-                      receipt: Result.isSuccess(rec) ? rec.success : null,
-                      retentionError: Result.isFailure(rec) ? rec.failure.message : null,
-                      digCost: Result.isSuccess(digCost) ? digCost.success : null,
-                    });
-                    yield* sql`
-                      UPDATE paid_call_ledger
-                      SET receipt_id = ${Result.isSuccess(rec) ? rec.success.id : null},
-                          outcome_json = ${JSON.stringify(formatted)}
-                      WHERE call_id = ${String(row.call_id)}
-                    `.pipe(Effect.ignore);
-                    continue;
-                  }
-                }
-              }
-            }
-            yield* markOrphanedRowFailed(row, STOPPED);
-          }
+          for (const row of rows) yield* recoverDispatched(row);
           return rows.length;
         });
 
@@ -1114,19 +992,12 @@ export function makeExecutionLayer(
       }) =>
         Effect.gen(function* () {
           const { spend } = config;
-          const anyCap =
-            spend.dig_ceiling_usd !== null ||
-            spend.ask_above_usd !== null ||
-            spend.max_credits !== null ||
-            spend.max_x_post_reads !== null ||
-            spend.max_x_account_reads !== null ||
-            spend.max_unknown_calls !== null;
-          if (!anyCap) return { allow: true as const };
+          if (!hasSpendingCeiling(spend) && spend.ask_above_usd === null) return { allow: true as const };
 
           const overrides = yield* getSpendOverrides(dig.handle);
-          const summary = yield* librarySvc
-            .digSpend(dig)
-            .pipe(Effect.orElseSucceed(() => ({ calls: 0, byUnit: {} as Record<string, number>, unknownCalls: 0, freeCalls: 0 })));
+          const summary = yield* librarySvc.digSpend(dig).pipe(
+            Effect.mapError(() => new RefusalError({ message: "Cannot verify spending from this dig’s receipts. No request was sent." })),
+          );
           const bindFor = (kind: string, unit: string) =>
             createHash("sha256")
               .update(JSON.stringify([kind, unit, dig.handle, actionName, canonical(args)]))
@@ -1301,14 +1172,14 @@ export function makeExecutionLayer(
           return { allow: true as const };
         });
 
-      const findReusableJob: ExecutionServiceShape["findReusableJob"] = (digHandle, actionName, hash, fresh) =>
+      const findReusableJob: ExecutionServiceShape["findReusableJob"] = (digHandle, actionName, hash, fresh, previousHash = hash) =>
         Effect.gen(function* () {
           const rows = yield* sql<Record<string, unknown>>`
             SELECT * FROM paid_call_ledger
-            WHERE dig_handle = ${digHandle} AND tool = ${actionName} AND args_hash = ${hash}
-            ORDER BY created_at DESC
+            WHERE dig_handle = ${digHandle} AND tool = ${actionName} AND args_hash IN (${hash}, ${previousHash})
+            ORDER BY status IN ('dispatched', 'pending_approval') DESC, created_at DESC, rowid DESC
             LIMIT 1
-          `.pipe(Effect.orElseSucceed(() => [] as Record<string, unknown>[]));
+          `.pipe(Effect.mapError(() => new RefusalError({ message: "Unable to verify prior jobs. No request was sent." })));
           const row = rows[0];
           if (!row) return null;
           const job = rowToJob(row);
@@ -1355,7 +1226,7 @@ export function makeExecutionLayer(
           const validArgs = parsed.args as Record<string, unknown>;
           const isPaid = !isUnpaidCall(action, validArgs);
           const isSlow = Boolean(action.slow);
-          const hash = argsHash(validArgs);
+          const { hash, previousHash, poll } = jobIdentity(action, validArgs);
 
           // Fast + free calls bypass durable job ledger and run directly tied to the request signal.
           if (!isPaid && !isSlow) {
@@ -1452,29 +1323,36 @@ export function makeExecutionLayer(
           // Atomically check for an active/reusable job OR insert a fresh pending_approval row inside
           // one BEGIN IMMEDIATE transaction. Identical concurrent calls (even `fresh: true`) ALWAYS attach!
           const candidateId = `job-${toBase64Url(yield* rng.randomBytes(16))}`;
-          const now = new Date().toISOString();
-          const decision = yield* sql
+          const claim = sql
             .withTransaction(
               Effect.gen(function* () {
-                const rows = yield* sql<Record<string, unknown>>`
-                  SELECT * FROM paid_call_ledger
-                  WHERE dig_handle = ${dig.handle} AND tool = ${action.name} AND args_hash = ${hash}
-                  ORDER BY created_at DESC
-                  LIMIT 1
-                `;
-                const row = rows[0];
-                if (row) {
-                  const job = rowToJob(row);
-                  if (job.status === "working") {
-                    return { kind: "attach" as const, callId: job.id };
-                  }
-                  if (!fresh && job.status !== "cancelled") {
-                    const finishedMs = Date.parse(job.finishedAt ?? job.lastUpdatedAt);
-                    if (Number.isFinite(finishedMs) && Date.now() - finishedMs <= REUSE_MS) {
-                      return { kind: "reuse" as const, job };
-                    }
+                const existing = yield* findReusableJob(dig.handle, action.name, hash, fresh || poll, previousHash);
+                if (existing?.status === "working") return { kind: "attach" as const, callId: existing.id };
+                if (existing) return { kind: "reuse" as const, job: existing };
+                // A running paid job reserves the remaining cap until its receipt exists.
+                // Recheck under the same write lock as insertion. Never hold it over provider I/O.
+                if (isPaid) {
+                  const cfg = yield* configSvc.load();
+                  if (hasSpendingCeiling(cfg.spend)) {
+                    const active = yield* sql<{ call_id: string }>`
+                      SELECT call_id FROM paid_call_ledger
+                      WHERE dig_handle = ${dig.handle} AND is_paid = 1
+                        AND status IN ('pending_approval', 'dispatched') LIMIT 1
+                    `;
+                    if (active.length) return { kind: "wait" as const, callId: active[0].call_id };
+                    // Per-request approval is handled by the host. A grant never overrides a ceiling.
+                    const gate = yield* checkSpendGate({
+                      config: { ...cfg, spend: { ...cfg.spend, ask_above_usd: null } },
+                      dig,
+                      sourceLabel: plugin.label,
+                      actionName: action.name,
+                      args: validArgs,
+                    });
+                    if (!gate.allow) return yield* Effect.fail(new RefusalError({ message: gate.refusalText }));
                   }
                 }
+                if (signal?.aborted) return yield* Effect.fail(new RefusalError({ message: "Cancelled. No request was sent." }));
+                const now = new Date().toISOString();
                 yield* sql`
                   INSERT INTO paid_call_ledger (
                     call_id, dig_handle, project, source, tool, args_hash,
@@ -1492,9 +1370,21 @@ export function makeExecutionLayer(
               }),
             )
             .pipe(
-              Effect.mapError((e) => new RefusalError({ message: `Could not claim job ledger row: ${String(e)}` })),
+              Effect.mapError((e) => e instanceof RefusalError ? e :
+                new RefusalError({ message: `Could not claim job ledger row: ${String(e)}` })),
             );
 
+          const deadline = Date.now() + inlineWaitMs();
+          let decision = yield* claim;
+          while (decision.kind === "wait") {
+            if (signal?.aborted || Date.now() >= deadline) {
+              return yield* Effect.fail(new RefusalError({
+                message: `Waiting for job ${decision.callId} to settle this dig’s spending limit. No request was sent.`,
+              }));
+            }
+            yield* Effect.sleep("50 millis");
+            decision = yield* claim;
+          }
           if (decision.kind === "reuse") {
             return { job: decision.job, reused: true, stillWorking: false };
           }

@@ -4,7 +4,7 @@ import { Context, Effect, Layer, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ConfigService } from "./config.ts";
 import { LibraryError } from "./errors.ts";
-import { createProjectMatcher, LibraryService } from "./library.ts";
+import { createProjectMatcher, LibraryService, reportCorrections } from "./library.ts";
 import { frontMatter } from "./markdown.ts";
 import type { SourcePlugin } from "./plugin.ts";
 import {
@@ -110,7 +110,7 @@ const toIsoOrNull = (value: unknown): string | null =>
 
 function buildFtsQuery(raw: string): string | null {
   const tokens = raw.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
-  const unique = [...new Set(tokens)].slice(0, 32);
+  const unique = [...new Set(tokens)];
   if (!unique.length) return null;
   // Quote every token so FTS5 operators (AND/OR/NOT/NEAR/punctuation) never cause syntax errors.
   return unique.map((t) => `"${t.replaceAll('"', '""')}"`).join(" OR ");
@@ -176,36 +176,30 @@ export function makeSearchLayer(
             .pipe(Effect.mapError((e) => new LibraryError({ message: e.message, cause: e })));
 
           // Support dig handle directly (`<folder>/<dig>`) or `(project, dig)`.
-          let projectFilter: string | null = null;
           let projectMatcher: Awaited<ReturnType<typeof createProjectMatcher>> | null = null;
-          let digFilter: string | null = null;
-          if (args.dig && args.dig.includes("/")) {
+          if (args.project !== undefined) {
+            if (!isAbsolute(args.project)) {
+              return yield* Effect.fail(new LibraryError({ message: "project must be an existing absolute directory" }));
+            }
+            const path = args.project;
+            projectMatcher = yield* Effect.tryPromise({
+              try: async () => {
+                if (!(await stat(path)).isDirectory()) throw new Error("not directory");
+                return createProjectMatcher(path);
+              },
+              catch: () => new LibraryError({ message: "project must be an existing absolute directory" }),
+            });
+          }
+          let digFolder: string | null = null;
+          let digFilter = args.dig;
+          if (args.dig?.includes("/")) {
             const resolved = yield* librarySvc
               .resolveHandle(args.dig)
               .pipe(Effect.mapError((e) => new LibraryError({ message: e.message })));
-            projectFilter = yield* Effect.tryPromise({
-              try: () => realpath(resolved.project),
-              catch: () => resolved.project,
-            }).pipe(Effect.catch(() => Effect.succeed(resolved.project)));
+            digFolder = resolved.folder;
             digFilter = resolved.dig;
-          } else {
-            if (args.dig && !args.project) {
-              return yield* Effect.fail(new LibraryError({ message: "dig requires project (or pass a dig handle)" }));
-            }
-            if (args.project) {
-              if (!isAbsolute(args.project)) {
-                return yield* Effect.fail(new LibraryError({ message: "project must be an existing absolute directory" }));
-              }
-              projectMatcher = yield* Effect.tryPromise({
-                try: async () => {
-                  const st = await stat(args.project!);
-                  if (!st.isDirectory()) throw new Error("not directory");
-                  return createProjectMatcher(args.project!);
-                },
-                catch: () => new LibraryError({ message: "project must be an existing absolute directory" }),
-              });
-            }
-            digFilter = args.dig ?? null;
+          } else if (args.dig && !projectMatcher) {
+            return yield* Effect.fail(new LibraryError({ message: "dig requires project (or pass a dig handle)" }));
           }
 
           const libraryRoot = yield* Effect.tryPromise({
@@ -319,30 +313,16 @@ export function makeSearchLayer(
             }
           }
 
-          // Mark superseded reports via same-dig correction chains.
-          for (const d of docs) {
-            const chain: DiscoveredDoc[] = [];
-            let current: DiscoveredDoc | undefined = d;
-            let invalid = false;
-            while (current?.replaces) {
-              const target = docs.find(
-                (x) => x.project === d.project && x.dig === d.dig && x.file.split("/").at(-1) === current!.replaces,
-              );
-              if (!target || chain.includes(target) || target === d) {
-                invalid = true;
-                break;
-              }
-              chain.push(target);
-              current = target;
-            }
-            if (invalid) warn("correction_graph", `Invalid correction chain in ${d.file}`);
-            else for (const old of chain) old.superseded = true;
-          }
+          const corrections = reportCorrections(
+            docs.filter((doc) => doc.kind === "report").map((doc) => ({ file: doc.file, supersedes: doc.replaces })),
+          );
+          for (const file of corrections.invalid) warn("correction_graph", `Invalid correction chain in ${file}`);
 
           let selected: DiscoveredDoc[] = [];
           for (const d of docs) {
+            d.superseded = corrections.superseded.has(d.file);
             if (!args.include_superseded && d.superseded) continue;
-            if (projectFilter && d.project !== projectFilter) continue;
+            if (digFolder && !d.file.startsWith(`${digFolder}/digs/`)) continue;
             if (projectMatcher) {
               const matched = yield* Effect.tryPromise({
                 try: () => projectMatcher.matchesProject(d.project),

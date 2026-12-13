@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.2.0 — 2026-12-12
+
+- X discovery shows article previews, linked sources, reply context, sample composition and observed times. Long searches preserve post links. Counts now show exact UTC intervals in order, flag incomplete coverage and stop on repeated cursors. The four X methods cover breaking developments, low-reach leads and comparable trend windows.
+- Provider actions reject unknown parameters before sending a request. Local validation failures consume no unknown-cost allowance. Capped digs admit one distinct paid job at a time and recheck receipts before the next dispatch. Restart recovery reuses an already saved receipt.
+- Library metadata and receipt indexing now reconcile changed files incrementally. Use `library_list` with `compact: true`, `library_detail` and `library_receipts` for progressive discovery. Existing full cards remain available.
+- Fixed project filtering, long keyword queries, correction handling and Auto search. The web reader loads complete originals and reports, pages large JSON and lets the Trail show older retrievals.
+
 ## 2.1.0 — 2026-12-06
 
 - Added three free Florida sources for hospital and surgical procedure volumes, practitioner licenses and national identifiers, and health insurance filings and benefit documents.

@@ -12,29 +12,31 @@ import {
   bearerToken,
   bounded,
   count,
-  dataItems,
-  formatListPost,
+  formatSearchMatches,
+  OUTPUT_LIMIT,
+  references,
+  REPOST_TYPES,
+  type Json,
   MAX_COUNT_PAGES,
   MAX_SEARCH_PAGES,
   missingKey,
   newIncludes,
   nextToken,
-  num,
   READS_NOTE,
-  rec,
   RECENT_WINDOW_MS,
   SEARCH_LIMIT,
   SEARCH_LIMIT_MAX,
   searchPages,
+  searchQueryError,
   startTime,
   str,
   timeWindow,
-  utc,
   X_API_DOCS_URL,
   X_READS_BILLING,
   xRead,
   ZERO_NOTE,
 } from "./api-client.ts";
+import { BUCKET_MS, countSeries, intervalLabel, parseXTime, type CountBucket } from "./observations.ts";
 
 const SORT_VALUES = ["recency", "relevancy"] as const;
 const GRANULARITIES = ["minute", "hour", "day"] as const;
@@ -55,10 +57,56 @@ function recentStartTimeError(
   return `start_time (${start}) is more than 7 days old; X's recent ${noun} only covers the last 7 days. ${hint}`;
 }
 
+function searchWindow(
+  args: { start_time?: string; end_time?: string; archive?: boolean },
+  noun: "search" | "count",
+) {
+  const archive = args.archive === true;
+  const from = args.start_time === undefined ? -Infinity : parseXTime(args.start_time);
+  const to = args.end_time === undefined ? Infinity : parseXTime(args.end_time);
+  if (Number.isNaN(from) || Number.isNaN(to)) {
+    return { error: "Use ISO timestamps with time zones for start_time and end_time. No request was sent." };
+  }
+  if (from >= to) return { error: "end_time must be after start_time. No request was sent." };
+  if (from > Date.now() || (Number.isFinite(to) && to > Date.now())) {
+    return { error: `A ${noun} cannot include future times. Omit end_time for the latest posts. No request was sent.` };
+  }
+  const old = recentStartTimeError(args.start_time ?? null, archive, noun);
+  if (old) return { error: old };
+  if (!archive && to <= Date.now() - RECENT_WINDOW_MS) {
+    return { error: `The recent ${noun} covers 7 days. Use archive: true with start_time for older posts. No request was sent.` };
+  }
+  return { from, to };
+}
+
+function sampleOf(posts: readonly Json[]) {
+  const authors = new Set<string>();
+  const conversations = new Set<string>();
+  let replies = 0, quotes = 0, reposts = 0;
+  const times: number[] = [];
+  for (const post of posts) {
+    const author = str(post.author_id);
+    const conversation = str(post.conversation_id);
+    if (author) authors.add(author);
+    if (conversation) conversations.add(conversation);
+    const time = Date.parse(String(post.created_at ?? ""));
+    if (Number.isFinite(time)) times.push(time);
+    const refs = references(post);
+    if (refs.some((ref) => ref.type === "replied_to")) replies++;
+    if (refs.some((ref) => ref.type === "quoted")) quotes++;
+    if (refs.some((ref) => REPOST_TYPES.has(String(ref.type)))) reposts++;
+  }
+  return {
+    authorIds: authors.size, conversationIds: conversations.size, replies, quotes, reposts,
+    oldest: times.length ? new Date(Math.min(...times)).toISOString() : null,
+    newest: times.length ? new Date(Math.max(...times)).toISOString() : null,
+  };
+}
+
 export const XSearchPostsSchema = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(1)).annotate({
     description:
-      "X search query; every X search operator passes through (from:, to:, conversation_id:, is:reply, -is:retweet, has:media, lang:, min_likes: …).",
+      "X API query. Group OR alternatives in parentheses. Use start_time and end_time for dates.",
   }),
   archive: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -84,8 +132,9 @@ export const XSearchPostsSchema = Schema.Struct({
 export const xSearchPostsAction = defineAction({
   name: "x_search_posts",
   description:
-    "Search X posts with X's own search syntax (every operator passes through: from:, to:, conversation_id:, is:reply, has:media, lang:, min_likes: and the rest). archive false searches the last 7 days; true searches the full archive, from 2006-03-21 unless start_time says otherwise (X's own default there is the last 30 days), at one request per second, so pages are spaced. " +
-    `Pages internally up to limit (default 25, max 500; at most 50 pages), each page kept as its own original response; returns each post with author, time, permalink, nonzero public counts and full text. Requires X_BEARER_TOKEN. ${READS_NOTE}.`,
+    "Search X by recency or relevancy (group OR alternatives in parentheses, minimum request of 10 posts per page plus possible expansions). " +
+    "Search the last 7 days by default, or use archive true for the full archive from 2006-03-21 unless start_time says otherwise, at one request per second. " +
+    `Pages internally up to limit (default 25, max 500; at most 50 pages). Shows sample composition, post links, long-form text and article excerpts. Each page is retained when enabled. Requires X_BEARER_TOKEN. ${READS_NOTE}.`,
   schema: XSearchPostsSchema,
   billing: X_READS_BILLING,
   execute: (args, ctx) =>
@@ -94,13 +143,15 @@ export const xSearchPostsAction = defineAction({
       if (!token) return failed(missingKey());
       const query = String(args.query ?? "").trim();
       if (!query) return failed("query is required: X search syntax, as on x.com search.");
+      const queryError = searchQueryError(args.query);
+      if (queryError) return failed(queryError);
       const archive = args.archive === true;
       const limit = Number(args.limit ?? SEARCH_LIMIT);
       const sort = args.sort === "relevancy" ? "relevancy" : "recency";
       const inc = newIncludes();
       const start = startTime(args, archive);
-      const windowError = recentStartTimeError(start, archive, "search");
-      if (windowError) return failed(windowError);
+      const window = searchWindow(args, "search");
+      if (window.error) return failed(window.error);
       const result = yield* searchPages(
         archive ? "all" : "recent",
         {
@@ -125,10 +176,13 @@ export const xSearchPostsAction = defineAction({
         .join(", ");
       const reachedLimit = result.more && !result.error && !result.capped;
       const head = `X search for "${query}" (${scope}): ${count(result.posts.length, "post", "posts")} over ${count(result.pages, "page", "pages")}${reachedLimit ? `; X has more beyond limit ${limit}` : ""}.`;
+      const sample = sampleOf(result.posts);
       const details = {
         endpoint: archive ? "/2/tweets/search/all" : "/2/tweets/search/recent",
         pages: result.pages,
         returned: result.posts.length,
+        sample,
+        reads: result.reads,
         more: result.more,
         capped: result.capped,
       };
@@ -137,6 +191,11 @@ export const xSearchPostsAction = defineAction({
       }
       const lines = [
         head,
+        ...(result.posts.length ? [
+          `Sample: ${sample.authorIds} distinct author IDs, ${sample.conversationIds} conversation IDs, ${sample.replies} replies, ${sample.quotes} quotes, ${sample.reposts} reposts. Categories can overlap.`,
+          ...(sample.oldest ? [`Observed post times: ${sample.oldest} to ${sample.newest}.`] : []),
+        ] : []),
+        ...(result.reads ? [`Fetched ${result.reads.primary} primary rows and ${result.reads.expanded} expanded references before deduplication and display limits.`] : []),
         ...(result.error
           ? [`Page ${result.pages} failed or reported a problem, so later matches may be missing: ${result.error}`]
           : []),
@@ -145,10 +204,14 @@ export const xSearchPostsAction = defineAction({
               `Stopped at the ${MAX_SEARCH_PAGES}-page safety limit with ${result.posts.length} of the ${limit} posts asked for; X has more. Narrow the window with start_time and end_time to read further.`,
             ]
           : []),
-        ...(result.posts.length
-          ? ["", ZERO_NOTE, ...result.posts.flatMap((item) => formatListPost(item, inc))]
-          : ["", "X found no posts matching this query."]),
       ];
+      if (result.posts.length) {
+        lines.push("", ZERO_NOTE);
+        const available = OUTPUT_LIMIT - lines.join("\n").length;
+        lines.push(...formatSearchMatches(result.posts, inc, available));
+      } else if (!result.error) {
+        lines.push("", "X found no posts matching this query.");
+      }
       const status: OutcomeStatus =
         result.error || result.capped ? "partial" : result.posts.length ? "success" : "empty";
       return outcome(status, bounded(lines.join("\n")), details);
@@ -174,11 +237,24 @@ export const XCountPostsSchema = Schema.Struct({
   }),
 });
 
+const COUNT_EDGE_LIMIT = 400;
+
+function countLines(buckets: CountBucket[], duration: number): string[] {
+  const line = (bucket: CountBucket) => intervalLabel(bucket, duration);
+  // Show both ends of long minute series within the X output budget.
+  if (buckets.length <= COUNT_EDGE_LIMIT * 2) return buckets.map(line);
+  return [
+    ...buckets.slice(0, COUNT_EDGE_LIMIT).map(line),
+    `… ${buckets.length - COUNT_EDGE_LIMIT * 2} intermediate buckets omitted from this view. Read the original if retained, or narrow the window.`,
+    ...buckets.slice(-COUNT_EDGE_LIMIT).map(line),
+  ];
+}
+
 export const xCountPostsAction = defineAction({
   name: "x_count_posts",
   description:
-    `Count X posts matching a query per minute, hour or day (default day) without reading them; archive true counts the full archive and needs start_time. ` +
-    `Returns each bucket's count and the total. Follows at most ${MAX_COUNT_PAGES} pages of X's buckets; a count that needs more stops there and is partial, so narrow the window with start_time and end_time. Requires X_BEARER_TOKEN. X reports no per-call charge, so the cost is recorded as unknown (see ${X_API_DOCS_URL}).`,
+    "Count X posts by minute, hour or day (default day) for trend comparisons using equal complete intervals. " +
+    `Full-archive counts need archive true and start_time. Returns chronological UTC intervals and a total with coverage warnings. Follows at most ${MAX_COUNT_PAGES} pages, showing the first and last ${COUNT_EDGE_LIMIT} buckets for long series. Requires X_BEARER_TOKEN. Cost is unknown (see ${X_API_DOCS_URL}).`,
   schema: XCountPostsSchema,
   // Billing omitted: X count requests report no per-call charge and return no posts/accounts.
   execute: (args, ctx) =>
@@ -187,6 +263,8 @@ export const xCountPostsAction = defineAction({
       if (!token) return failed(missingKey());
       const query = String(args.query ?? "").trim();
       if (!query) return failed("query is required: X search syntax, as on x.com search.");
+      const queryError = searchQueryError(args.query);
+      if (queryError) return failed(queryError);
       const archive = args.archive === true;
       if (archive && !str(args.start_time)) {
         return failed(
@@ -199,10 +277,12 @@ export const xCountPostsAction = defineAction({
           : "day";
       const endpoint = archive ? "/2/tweets/counts/all" : "/2/tweets/counts/recent";
       const start = startTime(args, archive);
-      const windowError = recentStartTimeError(start, archive, "count");
-      if (windowError) return failed(windowError);
-      const buckets: Array<{ readonly start: string; readonly end: string; readonly count: number }> = [];
-      let reportedTotal: number | null = 0;
+      const window = searchWindow(args, "count");
+      if (window.error !== undefined) return failed(window.error);
+      const { from, to } = window;
+      const duration = BUCKET_MS[granularity];
+      const bodies: Json[] = [];
+      const cursors = new Set<string>();
       let pageToken: string | null = null;
       let pages = 0;
       let error: string | null = null;
@@ -228,33 +308,30 @@ export const xCountPostsAction = defineAction({
           error = answer.message;
           break;
         }
-        for (const bucket of dataItems(answer.body)) {
-          const value = num(bucket.post_count ?? bucket.tweet_count);
-          const bucketStart = str(bucket.start);
-          if (bucketStart && value !== null) {
-            buckets.push({ start: bucketStart, end: String(bucket.end ?? ""), count: value });
-          }
-        }
-        const pageTotal = num(
-          rec(answer.body.meta)?.total_post_count ?? rec(answer.body.meta)?.total_tweet_count,
-        );
-        reportedTotal =
-          reportedTotal === null || pageTotal === null ? null : reportedTotal + pageTotal;
+        bodies.push(answer.body);
         pageToken = nextToken(answer.body);
         if (answer.problem) {
           error = answer.problem;
           break;
         }
+        if (pageToken && cursors.has(pageToken)) {
+          error = "X repeated a pagination token. Stopped before requesting the same page again.";
+          break;
+        }
+        if (pageToken) cursors.add(pageToken);
       } while (pageToken && pages < MAX_COUNT_PAGES);
 
-      const summed = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
-      const total = reportedTotal ?? summed;
-      const none = Boolean(error) && !buckets.length;
+      const { buckets, issues, total, partialIntervals } = countSeries(bodies, duration, from, to);
+      if (error) issues.add(`Page ${pages} failed or reported a problem. ${error}`);
+      else if (pageToken) issues.add(`Stopped after ${pages} pages with more buckets available. Narrow the window.`);
+
+      const none = issues.size > 0 && !buckets.length;
       const details = {
         endpoint,
         granularity,
         pages,
         buckets: buckets.length,
+        partialIntervals,
         ...(none ? {} : { total }),
         more: Boolean(pageToken),
       };
@@ -265,26 +342,15 @@ export const xCountPostsAction = defineAction({
       ]
         .filter(Boolean)
         .join(", ");
-      const head = `X post counts for "${query}" (${scope})${none ? "" : `: ${count(total, "post", "posts")} in ${count(buckets.length, "bucket", "buckets")}`}.`;
-      if (none) return outcome("failed", `ERROR: ${error}\n${head}`, details);
-      const label = (bucketStart: string) =>
-        granularity === "day" ? bucketStart.slice(0, 10) : utc(bucketStart);
+      const title = `X post counts for "${query}" (${scope})`;
+      if (none) return outcome("failed", `ERROR: ${[...issues].join(" ")}\n${title}`, details);
       const lines = [
-        head,
-        ...(error
-          ? [
-              `Page ${pages} failed or reported a problem, so later buckets may be missing and the total may be incomplete: ${error}`,
-            ]
-          : []),
-        ...(pageToken && !error
-          ? [
-              `Stopped after ${count(pages, "page", "pages")}; X has more buckets, so the total is incomplete. Narrow the window with start_time and end_time.`,
-            ]
-          : []),
-        "",
-        ...buckets.map((bucket) => `${label(bucket.start)}: ${bucket.count.toLocaleString("en-US")}`),
+        `${title}: ${issues.size ? "partial subtotal of " : ""}${count(total, "post", "posts")} in ${count(buckets.length, "bucket", "buckets")}.`,
+        ...issues,
+        "UTC intervals include the start and exclude the end. Compare complete intervals of equal length.",
+        ...countLines(buckets, duration),
       ];
-      const status: OutcomeStatus = error || pageToken ? "partial" : total > 0 ? "success" : "empty";
+      const status: OutcomeStatus = issues.size ? "partial" : total > 0 ? "success" : "empty";
       return outcome(status, bounded(lines.join("\n")), details);
     }),
 });

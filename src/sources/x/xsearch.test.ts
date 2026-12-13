@@ -168,6 +168,24 @@ describe("xsearch action", () => {
     }
   });
 
+  it("keeps the remote id when the provider rejects a reasoning option before accepting the pass", async () => {
+    const ids: string[] = [];
+    const { calls, layer } = makeLayers((_url, _method, body) => {
+      if ((body as { reasoning?: unknown }).reasoning) return new Response("unsupported reasoning effort", { status: 400 });
+      return sseResponse([{ event: "response.completed", data: {
+        type: "response.completed", response: { id: "resp_fallback", status: "completed", output: [
+          { type: "message", role: "assistant", content: [{ type: "output_text", text: "A useful result." }] },
+        ] },
+      } }]);
+    });
+    const out = await Effect.runPromise(executeAction(xsearchAction, { query: "sample" }, {
+      ...makeCtx().ctx, reportRemoteJobId: (id) => ids.push(id),
+    }).pipe(Effect.provide(layer)));
+    assert.equal(out.status, "success");
+    assert.equal(calls.length, 2);
+    assert.deepEqual(ids, ["resp_fallback"]);
+  });
+
   it("recovers a cut SSE stream via read-only GET /v1/responses/:id without re-POSTing and emits polling progress", async () => {
     const tmp = await mkdtemp(join(tmpdir(), "dig-xsearch-cut-"));
     try {

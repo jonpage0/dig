@@ -43,6 +43,7 @@ import {
   QUOTES_MIN,
   READS_NOTE,
   RECENT_WINDOW_MS,
+  references,
   refusedLookup,
   SEARCH_LIMIT_MAX,
   SEARCH_PAGE,
@@ -237,11 +238,21 @@ function postNeighbourhood(
       const kept = result.posts.filter((item) => !listed.has(String(item.id)));
       const replies = kept.slice(0, extras.replies);
       const shown = kept.length > replies.length ? { ...result, posts: replies, more: true } : result;
+      const labels = replies.map((reply) => {
+        const parent = references(reply).find((ref) => ref.type === "replied_to");
+        if (!str(parent?.id)) return "Parent unknown";
+        return parent?.id === id ? "Direct reply" : "Other conversation reply";
+      });
+      const direct = labels.filter((label) => label === "Direct reply").length;
       sections.push({
         lines: [
           `Replies: ${count(replies.length, "post", "posts")} from conversation ${root}${extras.thread ? ", besides the author's thread" : ""} (${where}, newest first).${replies.length ? ` ${ZERO_NOTE}` : ""}`,
           ...coverage(shown, "replies in this conversation", query),
-          ...replies.flatMap((item) => formatListPost(item, inc)),
+          `${count(direct, "verified direct reply", "verified direct replies")} to ${id} in this sample. For targeted replies use x_search_posts with in_reply_to_tweet_id:${id}.`,
+          ...replies.flatMap((item, i) => {
+            const [head, ...body] = formatListPost(item, inc);
+            return [`${head} · ${labels[i]}`, ...body];
+          }),
         ],
         failure: shortfall(result, `the replies to ${id}`),
       });

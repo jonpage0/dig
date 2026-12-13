@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Effect, Layer } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as SqlClient from "effect/sql/SqlClient";
+import { FreeHttp, PaidHttp, makeFreeClient, makePaidClient } from "../core/http.ts";
+import { bootDigRuntime } from "../core/runtime.ts";
+import { ExecutionService } from "../core/workflow.ts";
+import { readCompleteFile, searchLibrary } from "../frontend/api/client.ts";
+import { ACCOUNTS, SOURCES } from "../sources/index.ts";
+import { serve } from "./daemon.ts";
+
+const report = (summary: string) => [
+  "```yaml", "source_card:", "  status: complete", "```", "# Test report", "## Summary", summary,
+  "## Evidence Highlights", "One original.", "## Needs Follow-Up", "Recheck the date.",
+  "## Negative Evidence (when relevant)", "None.",
+].join("\n");
+
+test("research discovery, paid admission and evidence readback over the local service", async (t) => {
+  const tmp = await mkdtemp(join(tmpdir(), "dig-research-"));
+  const nativeFetch = globalThis.fetch;
+  t.after(async () => {
+    globalThis.fetch = nativeFetch;
+    await rm(tmp, { recursive: true, force: true });
+  });
+  await writeFile(join(tmp, "keys.env"), "EXA_API_KEY=exa-test-placeholder\nXAI_API_KEY=xai-test-placeholder\n", { mode: 0o600 });
+  await writeFile(join(tmp, "config.toml"),
+    '[sources]\nenabled = ["exa", "fl-ahca", "x"]\n[spend]\ndig_ceiling_usd = 0.01\nmax_unknown_calls = 1\n');
+  let hits = 0;
+  const streams: string[] = [];
+  const provider = HttpClient.make((request) => Effect.gen(function* () {
+    if (new URL(request.url).pathname.startsWith("/v1/responses")) {
+      streams.push(request.method);
+      const response = {
+        id: "resp_sample", status: streams.length === 2 ? "in_progress" : "completed",
+        output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Found a release." }] }],
+        usage: { total_tokens: 25, cost_in_usd_ticks: 100_000_000 },
+      };
+      return HttpClientResponse.fromWeb(request, Response.json(response));
+    }
+    hits++;
+    yield* Effect.sleep("100 millis");
+    return HttpClientResponse.fromWeb(request, Response.json({ results: [], costDollars: { total: 0.01 } }));
+  }));
+  const runtime = await bootDigRuntime({
+    stateDir: tmp, plugins: SOURCES, accounts: ACCOUNTS, loadKeys: false,
+    httpLayer: Layer.mergeAll(
+      Layer.succeed(PaidHttp, makePaidClient(provider, { resolveDns: false })),
+      Layer.succeed(FreeHttp, makeFreeClient(provider, { resolveDns: false, retries: 0 })),
+    ),
+  });
+  const service = await serve({ state: tmp, port: 0, runtime, handleSignals: false,
+    env: { ...process.env, DIG_STATE_DIR: tmp } });
+  const { origin, token } = service;
+  const client = new Client({ name: "dig-test", version: "1.0.0" },
+    { capabilities: {}, versionNegotiation: { mode: { pin: "2026-07-28" } } });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"),
+      { authProvider: { token: async () => token } }));
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      assert.ok(!response.isError, JSON.stringify(response.content));
+      return response.structuredContent as Record<string, unknown>;
+    };
+    const start = async (question: string) => (await call("dig_start", { project: tmp, question })).dig as string;
+    const dig = await start("Archive example");
+    const search = (query: string, args = {}) => client.callTool({
+      name: "exa", arguments: { dig, action: "exa_search", args: { query, ...args } },
+    });
+    const receipts = async (filters = {}) => await call("library_receipts", { dig, ...filters }) as {
+      calls: Array<{ id: string; rawFile: string | null; cost: unknown }>;
+      total: number; nextOffset: number | null;
+    };
+
+    await t.test("typos fail before dispatch and local validation consumes no unknown allowance", async () => {
+      const bad = await search("narrow", { include_domains: ["example.org"] });
+      assert.equal(bad.isError, true);
+      assert.match(JSON.stringify(bad.content), /include_domains/);
+      assert.match(JSON.stringify(bad.content), /includeDomains/);
+      const county = await client.callTool({ name: "fl_ahca", arguments: {
+        dig, action: "fl_ahca_facilities", args: {
+          setting: "outpatient", year: 2025, procedure: "12345", facilityCounty: "Example",
+        },
+      } });
+      assert.equal(county.isError, true);
+      assert.match(JSON.stringify(county.content), /facilityCounty/);
+      assert.equal((await receipts()).total, 0);
+      const local = await search("invalid combination", { type: "lite", summary: true });
+      assert.equal(local.isError, true);
+      assert.deepEqual((await receipts()).calls[0].cost, []);
+      assert.equal(hits, 0);
+    });
+
+    await t.test("distinct parallel requests share a ceiling and identical requests share a result", async () => {
+      const calls = await Promise.all(["first", "second", "third"].map((query) => search(query)));
+      assert.equal(calls.filter((result) => result.isError).length, 2);
+      for (const result of calls.filter((result) => result.isError)) {
+        assert.match(JSON.stringify(result.content), /spending ceiling/);
+      }
+      const accepted = ["first", "second", "third"][calls.findIndex((result) => !result.isError)];
+      assert.ok(!(await search(accepted)).isError);
+      assert.equal(hits, 1);
+      const same = await start("Identical capped calls");
+      const request = { name: "exa", arguments: { dig: same, action: "exa_search", args: { query: "same" } } };
+      const copies = await Promise.all([client.callTool(request), client.callTool(request)]);
+      assert.ok(copies.every((copy) => !copy.isError));
+      assert.equal(hits, 2);
+    });
+
+    await t.test("post-append recovery reattaches the existing receipt exactly once", async () => {
+      const before = await receipts({ status: "empty" });
+      assert.equal(before.total, 1);
+      const id = before.calls[0].id;
+      await runtime.runPromise(Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const exec = yield* ExecutionService;
+        yield* sql`UPDATE paid_call_ledger SET status = 'dispatched', receipt_id = NULL,
+          outcome_json = NULL, finished_at = NULL, cost_json = NULL WHERE receipt_id = ${id}`;
+        assert.equal(yield* exec.recoverCrashedCalls(), 1);
+        assert.equal(yield* exec.recoverCrashedCalls(), 0);
+        const rows = yield* sql`SELECT status, receipt_id FROM paid_call_ledger WHERE receipt_id = ${id}`;
+        assert.equal(rows[0].status, "completed");
+      }));
+      assert.equal(hits, 2);
+      assert.equal((await receipts()).total, 2);
+      assert.deepEqual(await receipts({ id }), before);
+    });
+
+    const save = async (summary: string, supersedes?: string) =>
+      call("research_save", { dig, source: "exa", content: report(summary), supersedes });
+    await t.test("pass labels do not rebill a Grok search and free recovery polls fetch current status", async () => {
+      const research = await start("Grok deduplication");
+      const grok = async (args: Record<string, string>) => {
+        const response = await client.callTool({ name: "x", arguments: {
+          dig: research, action: "xsearch", args: { query: "latest releases", ...args },
+        } });
+        assert.ok(!response.isError, JSON.stringify(response.content));
+        return JSON.stringify(response.content);
+      };
+      assert.match(await grok({ passLabel: "first" }), /Found a release/);
+      assert.match(await grok({ passLabel: "renamed" }), /identical call/);
+      assert.match(await grok({ recoverResponseId: "resp_sample" }), /running/);
+      assert.match(await grok({ recoverResponseId: "resp_sample" }), /Found a release/);
+      assert.deepEqual(streams, ["POST", "GET", "GET"]);
+    });
+    const first = await save("Obsoleteexample");
+    const latest = await save("Currentexample", "exa.md");
+    await t.test("discovery and receipt pages agree with full cards, even for corrected reports", async () => {
+      assert.equal((await call("library_list", { query: "Obsoleteexample" })).total, 0);
+      const options = { query: "Currentexample", project: tmp, source: "exa" };
+      const cards = (await call("library_list", { ...options, compact: true })).items as Record<string, unknown>[];
+      assert.equal(cards.length, 1);
+      assert.equal(cards[0].dig, dig);
+      assert.equal(cards[0].callCount, 2);
+      assert.equal(cards[0].reportCount, 1);
+      assert.equal("calls" in cards[0], false);
+      const detail = await call("library_detail", { dig });
+      assert.deepEqual(detail.reports, [latest.file]);
+      assert.equal("calls" in detail, false);
+      const reports = detail.reportDetails as Record<string, unknown>[];
+      assert.equal(reports.find((entry) => entry.file === first.file)?.superseded, true);
+      assert.equal(reports.find((entry) => entry.file === latest.file)?.followUp, "Recheck the date.");
+      const full = (await call("library_list", options)).items as Record<string, unknown>[];
+      const one = await receipts({ limit: 1, tool: "exa_search" });
+      assert.equal(one.nextOffset, 1);
+      const two = await receipts({ offset: one.nextOffset, source: "exa" });
+      assert.equal(two.nextOffset, null);
+      assert.deepEqual([...one.calls, ...two.calls], full[0].calls);
+      assert.ok(two.calls[0].rawFile);
+      const original = await call("library_read", { file: two.calls[0].rawFile });
+      assert.equal(JSON.parse(String(original.text)).tool, "exa_search");
+    });
+
+    await t.test("search intersects scopes and retains terms after the 32nd unique word", async () => {
+      const other = join(tmp, "other");
+      await mkdir(other);
+      const find = async (query: string, filters = {}) =>
+        (await call("library_search", { dig, query, mode: "keyword", ...filters })).hits as unknown[];
+      assert.deepEqual(await find("Currentexample", { project: other }), []);
+      assert.deepEqual(await find("Obsoleteexample"), []);
+      assert.equal((await find("Obsoleteexample", { include_superseded: true })).length, 1);
+      const prefix = Array.from({ length: 32 }, (_, n) => "unmatched" + n).join(" ");
+      assert.equal((await find(prefix + " Currentexample", { project: tmp })).length, 1);
+    });
+
+    await t.test("default browser search and multi-page originals use the client and HTTP API end to end", async () => {
+      const open = await fetch(origin + "/open", {
+        method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: "{}",
+      });
+      const session = await fetch((await open.json()).address, { redirect: "manual" });
+      const cookie = session.headers.get("set-cookie")!.split(";")[0];
+      globalThis.fetch = (input, init) => {
+        if (typeof input !== "string" || !input.startsWith("/api/")) return nativeFetch(input, init);
+        return nativeFetch(origin + input, { ...init, headers: { ...init?.headers, cookie, origin } });
+      };
+      const result = await searchLibrary({ query: "Currentexample", mode: "auto" });
+      assert.equal(result.status, "complete");
+      assert.equal(result.mode_used, "keyword");
+      assert.equal(result.hits.length, 1);
+      const file = (await receipts({ status: "empty" })).calls[0].rawFile!;
+      const long = JSON.stringify({ text: "x".repeat(999_990) + "🌿".repeat(250_000), ending: "complete" });
+      await writeFile(join(tmp, "library", file), long);
+      const loaded = await readCompleteFile(file);
+      assert.equal(loaded, long);
+      assert.equal(JSON.parse(loaded).ending, "complete");
+    });
+
+    await t.test("a warm list writes no index rows and picks up external edits and removals", async () => {
+      const changes = () => runtime.runPromise(Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return (yield* sql<{ n: number }>`SELECT total_changes() AS n`)[0].n;
+      }));
+      const list = (query: string) => call("library_list", { query, compact: true });
+      await list("Currentexample");
+      const before = await changes();
+      assert.equal((await list("Currentexample")).total, 1);
+      assert.equal(await changes(), before);
+      const path = String(latest.path);
+      const original = await readFile(path, "utf8");
+      await writeFile(path, original.replace("Currentexample", "Changedexample"));
+      assert.equal((await list("Currentexample")).total, 0);
+      assert.equal((await list("Changedexample")).total, 1);
+      await rm(path);
+      assert.equal((await list("Obsoleteexample")).total, 1);
+      await rm(join(tmp, "library", dig.split("/")[0], "sessions", dig.split("/")[1], "calls.jsonl"));
+      assert.equal((await receipts()).total, 0);
+    });
+  } finally {
+    await client.close();
+    await service.stop("test cleanup");
+  }
+});

@@ -1,6 +1,6 @@
 ---
 name: x-judge
-description: The X evidence judge, which searches X posts and discourse in repeated passes, verifies the posts it relies on through X's own API, weighs claims by reach and type (official, first-hand, repeated, speculation) and hunts primary sources, through Dig's tools.
+description: Weigh new developments, trend claims and disputes on X using time-bounded searches, post counts, original posts and evidence of who reported what.
 ---
 
 # X judge
@@ -11,11 +11,11 @@ Run this method inline in the thread that needs it, or as an ordinary source wor
 
 `x-breadth` is the complementary finder: it maximizes distinct posts, handles, and angles and never weighs them. `x-post` goes deep on particular posts the question names. Each runs independently and is useful alone. The parent thread may run several, grouped under one dig, and compare the reports; that choice is the parent's, not this method's.
 
-An explicit `QUICK` request is only an existence check and may use one shallow pass: one `x_web_search`, one `x_search_posts`, or one `xsearch` with `depth: "quick"`. It cannot support absence, consensus, or authority claims.
+For an explicit `QUICK` existence check, one direct API lookup can suffice. It cannot establish absence, consensus, authority or growth.
 
 ## Your assignment
 
-As a worker, your assignment names the research question, today's date and the `dig` handle that every provider call and the save take. It may also carry a `QUICK` or `AUTHORITY` brief. Read this whole method before the first call; you run on the model and effort the parent assigned. Inline, take the question from the user, call `dig_start` first with the absolute project directory from the user's workspace and the question, and use the `dig` handle it returns. Never use Dig's install or cache directory as the project.
+Use the supplied `dig` handle throughout. If running inline without one, call `dig_start` once with the original question and the user’s absolute workspace path. Never use Dig’s install or cache directory. Read this whole method before the first provider call. A worker uses the question, date, optional `QUICK` or `AUTHORITY` brief and model assignment from its parent.
 
 As a worker, you have not seen the parent's conversation or anything it read, so your assignment is all the context you have. Besides the details above, it should say what the question is for, what is already known, its scope, the names in play, and which files or saved Dig reports to read. Read everything it points to before your first provider call: `library_read` for files in the Dig library, the host's file reader for other files. Where the assignment leaves the meaning or scope of the question unclear, take the reading it best supports, and name that assumption and any context you lacked in the report's `## Summary` and in what you return, so the parent can correct it. Keep anything the assignment marks private out of the text you send to providers.
 
@@ -23,52 +23,35 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `x` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: to search posts, call `x` with `action: "x_search_posts"` and `args: { query: … }`. The rest of this method names an action alone (`x_search_posts` with `query`) for such a call. The `x` tool's actions are `xsearch`, `x_post`, `x_search_posts`, `x_web_search`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, `x_explore`, `x_bookmarks`, `x_likes`, `x_community` and `x_images`; this method uses these:
+Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "<terms>", "sort": "recency" } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_read` and `research_save` for support.
 
-- `source_info` with `source: "x"` for enablement and readiness;
-- X's own API (`X_BEARER_TOKEN`): `x_search_posts`, `x_post`, `x_count_posts`, `x_users`, `x_follows`, `x_news`, `x_explore`, and `x_community`;
-- ScrapeCreators (`SCRAPECREATORS_API_KEY`, optional): `x_web_search` (cheap >24 h discovery, 1 credit/page, zero X API post reads);
-- `x_images` (no key): inspect post images directly;
-- Grok X search (`XAI_API_KEY`): `xsearch` (slow — follow a returned job handle with `job({ id })`; repeating a paid call returns the earlier result unless `fresh: true` pays again);
-- `research_save` with `source: "x"` and `agent: "x-judge"`.
+Check relevant existing reads before paying for another. Open the original linked by the result, or page `library_receipts({ dig, source: "x" })` to find its `rawFile`. Use `library_read` and follow `nextOffset`. In `responses[].body` match post references, authors and attachments by ID or media key to `includes.posts` or `includes.tweets`, `includes.users` and `includes.media`. Look for long text, article bodies and expanded URLs. A title or teaser alone cannot establish what an article says.
 
-Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `x`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
+Call `source_info({ source: "x" })` before retrieval. Stop and report `failed` when disabled. Check credentials by name only. X API search and counts need `X_BEARER_TOKEN`. Grok needs `XAI_API_KEY`, and indexed `x_web_search` needs `SCRAPECREATORS_API_KEY`. Disclose missing coverage and use `partial` when it affects the result. Never ask for or copy a key. The person can set it via `keys` outside chat. When X’s API is unavailable, `x_post` may return a single post via TikHub. Label that route.
 
-Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness. With only one of the two keys set, judge with the tools that are ready, name the missing half in `## Summary` and `## Needs Follow-Up`, and mark the run `partial` when the missing half would have mattered: without X's API, posts cannot be verified directly (though `x_post` can still read a single post through TikHub, labeled "via TikHub"); without Grok, interpretive passes are missing.
+Report X post and account reads, ScrapeCreators credits, xAI dollars, and unknown costs separately. `x_search_posts` requests at least 10 posts per page even for smaller limits. Expansions can add reads. Counts and News have unknown cost. Use receipt totals, name missing originals and follow slow `xsearch` calls with `job({ id })` without repeating the request. Leave `enableWebSearch` unset unless explicitly requested.
 
-Grok's xAI model, starting depth and web search come from the user's `[x]` settings. Leave `enableWebSearch` out unless the assignment explicitly asks for non-X corroboration (`true`) or to keep web results out (`false`), and do not invent unlisted flags.
+## Judge new information and trends
 
-## Keep breadth and cost visible
+Choose and state a UTC window for the question. For recent developments use `x_search_posts` with an ISO `start_time` and `sort: "recency"`. Omit `end_time` for the freshest indexed posts. Use `archive: true` beyond seven days. Group alternatives explicitly, e.g. `("term one" OR alias) (demo OR release)`. Start without engagement thresholds to catch early reports. `"relevancy"` can add a sample of prominent posts. Record filters, limits, remaining pages and truncation. Distinguish event time, post time and retrieval time.
 
-X's API bills each returned post and account from X developer credits without a dollar charge, so Dig records post reads and account reads (counts, never dollar figures); size each `limit` to what the judgment needs. `x_web_search` bills optional ScrapeCreators credits separately (1 credit/page). Every `xsearch` pass is paid (`max`/`ultra` > `standard` > `quick` > `mode: "semantic"`). Dig records returned xAI costs; raw responses are retained only when `keep_raw` is on and storage succeeds (name missing originals or `retentionError` as gaps). Report total returned xAI cost, ScrapeCreators credits, and X post/account reads, naming any unavailable cost and never inferring cost from citations. The three-pass Grok limit is a cost rule, not a coverage cut: carry further angles through `x_search_posts` and `x_web_search`.
+For a growth claim, use `x_count_posts` over two adjacent, equal periods with identical terms and filters. Compare complete UTC buckets only. Give dates and absolute counts, omit percentage growth from zero, and flag gaps. Sample posts from both periods. Distinguish independent tests from many people quoting one launch. Counts describe matching posts. Search can return a different sample, and neither measures adoption.
 
-## Judge with real posts
+For geographic trends, `x_explore` with `kind: "trends"` and `woeid` gives a snapshot. The 24-hour counts include reposts, may lag by about ten minutes and are omitted below 1,000. For named topics, `x_news` can supply clustered post IDs. Pick a few relevant originals, including dissent, and verify their dates.
 
-**Keep date boundaries exact.** `xsearch` takes `YYYY-MM-DD` dates (`fromDate` inclusive 00:00 UTC; `toDate` exclusive 00:00 UTC — to include October 28, pass `toDate: "2026-10-29"`). X's API takes ISO timestamps (`start_time`, `end_time`; omit `end_time` for "through now"). Report the actual UTC window, converting when timezone matters.
+If `from:maintainer` plus feature terms misses an announcement, try `to:maintainer "feature"`. Use `in_reply_to_tweet_id:<question-id> from:maintainer` without feature or engagement filters. A one-word reply may settle it. Check the reply’s `replied_to` ID, the exact parent wording and both timestamps before attributing the answer.
 
-**Lead with `x_web_search` and `x_search_posts` before `xsearch`.** Use `x_web_search` for cheap >24 h discovery and `x_search_posts` for <24 h, exact X operators, and `archive: true` back to 2006 (`sort: "relevancy"` for what carried; `"recency"` for latest; 100% returned yield). Since May 4, 2026, X search omits reposts from keyword matches (`from:` still returns an account's reposts). Record empty threshold results instead of silently loosening them.
+Check each decisive post against the retained X API original and author. If a post is missing, incomplete, disputed, found only through a secondary service or needs fresh metrics, batch the necessary IDs in `x_post`. Follow quotes and replies to the original. Check `x_users` when standing matters, and a small `x_follows` page only when network relationships affect the judgment. An explicit `AUTHORITY` brief requires at least eight purposeful passes and a primary-source hunt reading the primary post itself.
 
-**Use Grok surgically — and pull useful media without hesitation.** Run at most three `xsearch` passes per run (`depth: "max"` at most once, reserved for disputed synthesis; prefer `mode: "semantic"` for leads and `depth: "quick"` for routine/video passes; label `passLabel: "pass-1"` onward). Keep `media` off on broad discovery passes, **but pull useful media immediately:** call free `x_images` (`size: "large"` for screenshots/charts) on `pbs.twimg.com` `Media:` links (label as your own reading, quote text verbatim, or say if no image reached you), and use targeted `xsearch` (`media: true`, `depth: "quick"`) on **only 1–5 video post links** (or shared `video_analyze` on a direct MP4 URL). A Grok-cited post is a lead until `x_post` reads it; label Grok's media descriptions as Grok's and verify key claims against the original clip when possible.
+For historical discovery, optional `x_web_search` uses Google-indexed posts and can miss the last 24 hours. For wording you cannot predict, use Grok `xsearch` with `mode: "semantic"` for leads. Verify Grok-cited posts with `x_post`. Limit Grok to three passes total, labeled with `passLabel`, at most one explicit `depth: "max"` for disputed synthesis.
 
-**Verify load-bearing posts and measure volume.** Read every post a claim rests on with `x_post` before quoting it (follow quotes/replies to the original; `thread: true` for threads), check the author with `x_users` (small `x_follows` page only when network standing decides a claim), and measure volume with `x_count_posts` instead of inferring it. Use `x_news`, `x_explore`, and `x_community` when relevant; verify load-bearing Community posts with `x_post`. Normal work takes a few searches plus verification reads; an `AUTHORITY` brief requires at least eight purposeful passes (at most three Grok) plus a primary-source hunt reading the primary post itself.
+Use free `x_images` on useful `pbs.twimg.com` photos (`size: "large"` for screenshots). Describe what you see or say an image was unavailable. For 1–5 specific video posts use `xsearch` with `media: true`, `depth: "quick"`. Attribute descriptions to Grok. Keep media off for broad sweeps.
 
-## Tool cheat sheet
-
-| Need | Action | Key usage |
-| --- | --- | --- |
-| Broad / historical discovery (>24 h) | `x_web_search` | 1 ScrapeCreators credit/page (~8–10 hydrated posts + `Media:` URLs), zero X API post reads; `cursor` pages 1–11. |
-| Breaking (<24 h), operators, archive | `x_search_posts` | 100% returned yield; `sort: "relevancy"`/`"recency"`, `archive: true` (to 2006, up to 500/page), X operators. |
-| Verify posts, authors, volume | `x_post`, `x_users`, `x_count_posts` | Exact text/metrics (24 h UTC dedupe); `x_count_posts` measures real volume by minute/hour/day. |
-| Screenshots, charts, photos | `x_images` | Free, no key; 1–4 `pbs.twimg.com` links from `Media:` lines (`size: "large"` for dense text). |
-| Semantic leads, video, synthesis | `xsearch` | Under 200k-token tier: `mode: "semantic"` (leads, auto-`quick`, `media` off); `media: true` + `depth: "quick"` on 1–5 video links; at most one `depth: "max"`. |
-
-**Avoid:** broad `xsearch` with `media: true` or `depth: "max"`; mixing X API (`min_likes:N`/`has:media`) and Grok (`min_faves:N`/`filter:media`) dialects; ISO timestamps in `fromDate`/`toDate` or future `end_time`; `xsearch` on still images instead of `x_images`.
-
-Read [the worked playbooks and operator reference](references/playbooks.md) via `method({ name: "x-judge", file: "references/playbooks.md" })` for exact JSON call shapes, X API vs Grok operator tables, TikHub/sign-in fallbacks, and `previousResponseId` / `recoverResponseId` mechanics.
+Read the [worked playbooks](references/playbooks.md) with `method({ name: "x-judge", file: "references/playbooks.md" })` for a trend comparison, operator syntax, and Grok recovery.
 
 ## Weigh every claim
 
-Quote public metrics from X's response—likes, reposts, quotes, replies, bookmarks, and views—on every load-bearing claim, with the time you read them, since metrics change. A number that appears only in Grok's text is Grok's statement; label it. Never describe reach vaguely or invent a metric.
+Give the time of each metrics snapshot and quote the returned metrics relevant to the claim. Distinguish zero from unavailable data. Reach describes distribution. Weigh credibility by proximity to the event, evidence, independence and incentives.
 
 Classify claims before synthesis:
 
@@ -128,6 +111,6 @@ Include all three audit sections even when empty:
 
 The save refuses a report that does not begin with the `source_card` block or lacks `## Summary` or any of these audit sections.
 
-Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-judge"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. When the report cites a retained response, name its receipt id: a receipt's `raw` path is relative to its session folder, not to the dig folder; the call's result links the retained original, and `library_list` returns its library-relative `rawFile`. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
+Call `research_save` with the `dig` handle, `source: "x"`, `agent: "x-judge"`, full Markdown as `content`, a lowercase hyphenated `topic` no longer than 50 characters and `topic_volatility` (`live`, `fast`, `medium`, `slow` or `reference`) when known. Do not add YAML front matter; the save tool writes it. Cite retained originals by receipt id. The save never overwrites an earlier report; pass `supersedes` with an earlier report file in the same dig only when this report deliberately corrects it. If a save argument fails validation, correct that argument and save again without repeating a provider call.
 
 Return the exact `Primary artifact:` path that `research_save` printed, the status (`complete`, `partial` or `failed`), and a short summary of findings and gaps. The summary is only a pointer: the parent reads the full report and checks the retained evidence itself. If the save is skipped or fails, return that status and no path; never fabricate one.

@@ -4,28 +4,30 @@ Read this reference via `method({ name: "x-judge", file: "references/playbooks.m
 
 ## Worked playbooks
 
-### 1. Historical discourse + screenshots (>24 h)
+### 1. What's new, and is it taking off?
 
-Lead with `x_web_search` and `x_search_posts`, run one semantic `xsearch` pass for paraphrases/leads, then verify load-bearing posts with `x_post` and inspect screenshots with `x_images`:
-
-```json
-{ "dig": "<dig>", "action": "x_web_search", "args": { "query": "<topic terms>" } }
-{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "\"<exact term>\" -is:nullcast lang:en", "sort": "relevancy", "limit": 50 } }
-{ "dig": "<dig>", "action": "xsearch", "args": { "query": "Find practitioner posts and dissent on <topic>; list key handles, phrasing, and post links.", "mode": "semantic", "passLabel": "pass-1", "fromDate": "2026-10-01", "toDate": "2026-11-23" } }
-{ "dig": "<dig>", "action": "x_post", "args": { "posts": ["https://x.com/handle/status/123"], "thread": true, "quotes": 15 } }
-{ "dig": "<dig>", "action": "x_images", "args": { "images": ["https://pbs.twimg.com/media/EXAMPLE.jpg"], "size": "large" } }
-```
-
-### 2. Breaking (<24 h) claim & volume
-
-Skip `x_web_search` (indexing lags); measure volume with `x_count_posts`, search relevancy with `x_search_posts`, and verify the primary thread and author with `x_post` and `x_users`:
+Replace the times below with the actual UTC bounds. At 14:37 UTC, for example, compare 02:00–08:00 with 08:00–14:00 on the same UTC day, leaving the current hour out. A breaking event inside the current hour needs a separate recent slice. Record the event time separately from the post time and the time you observed it.
 
 ```json
-{ "dig": "<dig>", "action": "x_count_posts", "args": { "query": "\"<claim or product>\"", "granularity": "hour" } }
-{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "\"<claim or product>\" -is:nullcast", "sort": "relevancy", "limit": 50 } }
-{ "dig": "<dig>", "action": "x_post", "args": { "posts": ["https://x.com/primary/status/456"], "thread": true, "replies": 20, "quotes": 20 } }
-{ "dig": "<dig>", "action": "x_users", "args": { "handles": ["primary"], "posts": 10 } }
+{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "(\"feature name\" OR alias) -is:retweet", "sort": "recency", "start_time": "<today>T08:00:00Z", "limit": 20 } }
+{ "dig": "<dig>", "action": "x_count_posts", "args": { "query": "(\"feature name\" OR alias) -is:retweet", "start_time": "<today>T02:00:00Z", "end_time": "<today>T14:00:00Z", "granularity": "hour" } }
 ```
+
+For a simple update, stop after finding and checking the primary posts. For a growth question, use the count call and compare matching complete buckets only. Then sample the earlier period and any spike with the same query, narrow bounds and `sort: "recency"`. Inspect a few representative results in both. Check independent use, launch promotion and corrections separately. If counts are unavailable, describe the observed sample and leave growth open.
+
+Use `sort: "relevancy"` only for an extra view of prominence. Review the original response before adding paid calls. Use `x_news` for related stories and their post IDs when useful. Treat stories as leads.
+
+### 2. Find a maintainer's short reply
+
+If `from:maintainer` plus feature terms misses an announcement, try `to:maintainer "feature"`. Use `in_reply_to_tweet_id:<question-id> from:maintainer` without feature or engagement filters. A one-word reply may settle it. Check the reply’s `replied_to` ID, the exact parent wording and both timestamps before attributing the answer.
+
+```json
+{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "to:maintainer \"feature name\"", "sort": "recency", "limit": 10 } }
+{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "in_reply_to_tweet_id:123 from:maintainer", "sort": "recency", "limit": 10 } }
+{ "dig": "<dig>", "action": "x_post", "args": { "posts": ["123", "456"] } }
+```
+
+Replace `123` with the question ID and `456` with the candidate reply. Only make the final call if the retained originals lack the evidence you need. Check announcements before and after the event so later corrections remain visible.
 
 ### 3. Video post / demo check
 
@@ -46,9 +48,10 @@ Read the post and quotes with `x_post`, then target **only the 1–5 video links
 | Media & links | `has:media`, `has:links`, `url:` | `filter:media` (keep `media` argument off on broad passes) |
 | Thread & post type | `conversation_id:`, `in_reply_to_tweet_id:`, `quotes_of_tweet_id:`, `is:reply`, `is:quote`, `is:verified`, `-is:nullcast` | Natural-language angle plus URLs/handles |
 | Language & grouping | `lang:xx`, parentheses `(...)`, `OR` | `lang:xx` |
-| Ordering & yield | `sort: "relevancy"` (what carried) or `"recency"` (latest); returns 100% of billed posts | Synthesized search; fetches many posts internally while linking a fraction |
+| Ordering | `sort: "recency"` for the latest matching posts, `"relevancy"` for a ranked sample | Synthesized leads with selected links |
 
-- **Reposts since May 4, 2026:** X search omits reposts from keyword matches, though `from:` still returns an account's reposts.
+Group every set of alternatives and multiword conditions. X search and counts apply `OR` before implicit AND as of 2026-12-04. For example, write `apple OR (iphone ipad)` when either condition should suffice. Keep parentheses identical across comparisons, especially when reusing old query text. Prefer targeted `quotes_of_tweet_id:` for commentary, since a quote can omit the original terms. Use `-is:retweet` when excluding reposts matters and `x_post` with `reposters` for amplifiers.
+
 - **Empty thresholds:** Operators constrain candidates but do not prove relevance; record empty threshold results in `## Negative Evidence (when relevant)` instead of silently loosening them. Report ignored Grok operators explicitly.
 - **Additional X API discovery actions:**
   - `x_news`: finds an X News story on the topic (`query` with `max_age_hours` and `limit`, or one story by `id`).
@@ -58,10 +61,9 @@ Read the post and quotes with `x_post`, then target **only the 1–5 video links
 
 ## Grok `xsearch` depth, chaining, and stream recovery
 
-- **Settings & depth:** Grok's xAI model, starting depth and web search come from the user's `[x]` settings; each completed `xsearch` pass prints the model, mode, depth, media state, active X tools, and `Posts fetched` / `Users fetched` when reported. Leave `enableWebSearch` out unless the assignment explicitly asks for non-X corroboration (`true`) or to keep web results out (`false`). Do not invent result caps or unlisted flags.
-- **Configured `max`/`ultra`:** When the user's `[x]` depth is `max` or `ultra`, ordinary passes without `depth` run at that depth (`mode: "semantic"` still defaults to `quick`) and only the three-pass limit applies.
+- **Settings & depth.** Leave `enableWebSearch` unset unless explicitly requested. `mode: "semantic"` asks for a small number of semantic searches and defaults to `quick`. Actual work and cost can vary. Use `depth: "quick"` for routine video checks. The user's configured depth applies to standard passes when omitted.
 - **Chaining:** Label passes `passLabel: "pass-1"` onward. Chain with `previousResponseId` only while refining one angle on standard passes (`mode: "semantic"` starts fresh); start fresh when pivoting and never chain from `max`/`ultra`.
-- **Stream recovery:** If a stream cuts with a response id, first call `xsearch` with the same `query` and `recoverResponseId` (free, same pass). If xAI holds nothing under that id, the pass was dropped and rerunning counts as a new pass.
+- **Stream recovery:** If a stream cuts with a response id, first call `xsearch` with the same `query` and `recoverResponseId` (free, same pass). If xAI has no stored result, the original charge may still be unknown. Report the gap and never replay the request.
 - **Verification rule:** A Grok-cited post is a lead until `x_post` reads it; label Grok's media descriptions as Grok's and verify key claims against the original clip when possible.
 
 ## Avoid

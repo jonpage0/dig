@@ -1,9 +1,8 @@
 import React, { useId, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { LibrarySearchResponse } from "../../core/api-types.ts";
+import type { LibrarySearchResponse, LibrarySnapshotResponse } from "../../core/api-types.ts";
 import { costSummary } from "../../core/cost.ts";
-import type { LibraryDigItem } from "../../core/library.ts";
 import { digWord, patternOf } from "../../status.ts";
 import {
   basename,
@@ -165,19 +164,17 @@ function DigRowCard({
   fileLabel,
   logoMap,
 }: {
-  readonly item: LibraryDigItem;
+  readonly item: LibrarySnapshotResponse["items"][number];
   readonly catalogLabel: (id: unknown) => string;
   readonly fileLabel: (file: string) => string;
   readonly logoMap: ReadonlyMap<string, string | undefined>;
 }) {
   const params = digRouteParams(item.dig, item.project, item.id);
   const stateWord = digWord(item.status, { answer: item.answer, reports: item.reports.length });
-  const itemCost = useMemo(() => costSummary(item.calls), [item.calls]);
-  const shortCost = costShort(itemCost, item.calls.length);
-  const fullCost = costTotal(itemCost, item.calls.length);
-  const sourceList = item.sources.length
-    ? item.sources
-    : [...new Set(item.calls.map((c) => c.source).filter(Boolean))];
+  const itemCost = useMemo(() => item.callCost ?? costSummary(item.calls), [item.callCost, item.calls]);
+  const shortCost = costShort(itemCost, item.callCount);
+  const fullCost = costTotal(itemCost, item.callCount);
+  const sourceList = item.sources.length ? item.sources : item.callSources;
 
   return (
     <article className="group rounded-xl border border-border bg-card p-4 transition-colors hover:border-ring/50">
@@ -217,7 +214,7 @@ function DigRowCard({
             <span aria-hidden="true">·</span>
             <span>{plural(item.reports.length, "report")}</span>
             <span aria-hidden="true">·</span>
-            <span>{plural(item.calls.length, "call")}</span>
+            <span>{plural(item.callCount, "call")}</span>
           </div>
         </div>
 
@@ -325,7 +322,7 @@ export function LibraryPage() {
 
   const todayKey = new Date().toDateString();
   const usage = useMemo(
-    () => usageOf(snapshot, { days: usageDays }),
+    () => snapshot?.usage?.[usageDays] ?? usageOf(snapshot, { days: usageDays }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [snapshot, usageDays, todayKey],
   );
@@ -350,6 +347,7 @@ export function LibraryPage() {
         item.snippet,
         item.project,
         ...item.sources,
+        ...item.callSources,
       ]
         .join(" ")
         .toLowerCase();
