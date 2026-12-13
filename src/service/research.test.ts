@@ -10,6 +10,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import { FreeHttp, PaidHttp, makeFreeClient, makePaidClient } from "../core/http.ts";
 import { bootDigRuntime } from "../core/runtime.ts";
+import { LibraryService } from "../core/library.ts";
 import { ExecutionService } from "../core/workflow.ts";
 import { readCompleteFile, searchLibrary } from "../frontend/api/client.ts";
 import { ACCOUNTS, SOURCES } from "../sources/index.ts";
@@ -186,6 +187,45 @@ test("research discovery, paid admission and evidence readback over the local se
       assert.equal((await find("Obsoleteexample", { include_superseded: true })).length, 1);
       const prefix = Array.from({ length: 32 }, (_, n) => "unmatched" + n).join(" ");
       assert.equal((await find(prefix + " Currentexample", { project: tmp })).length, 1);
+    });
+
+    await t.test("local X discovery follows direct parent IDs across receipts without another provider request", async () => {
+      const study = await start("New release questions");
+      const seed = { id: "101", text: "@author Orchid release when?", author_id: "1",
+        entities: { mentions: [{ username: "author" }] }, public_metrics: { like_count: 0 } };
+      const direct = { id: "102", text: "@reader Tomorrow.", author_id: "2",
+        referenced_posts: [{ id: "101", type: "replied_to" }] };
+      const record = (body: unknown) => runtime.runPromise(Effect.gen(function* () {
+        const lib = yield* LibraryService;
+        return yield* lib.recordCall({
+          dig: yield* lib.resolveHandle(study), tool: "x_search_posts", source: "x", args: {},
+          at: new Date().toISOString(), ms: 120, status: "success", cost: [{ amount: 1, unit: "X post reads" }],
+          responses: [{ label: "search", status: 200, body }],
+        });
+      }));
+      const look = { dig: study, author: "@AUTHOR", query: "Orchid release" };
+      const hitsBefore = hits;
+      const first = await record({ data: [seed], includes: { users: [{ id: "1", username: "reader" }] } });
+      const candidates = await call("library_x_posts", look);
+      assert.equal(candidates.total, 0);
+      assert.match(JSON.stringify(candidates.followUp), /from:author \(in_reply_to_tweet_id:101\)/);
+      const second = await record({ data: [direct], includes: { users: [{ id: "2", username: "author" }] } });
+      const before = await call("library_receipts", { dig: study });
+      const result = await call("library_x_posts", look);
+      assert.equal(result.total, 1);
+      assert.equal(result.followUp, undefined);
+      const [match] = result.matches as Array<{ id: string; via: string; original: { receipt: string; read: Record<string, unknown> } }>;
+      assert.equal(match.via, "replied_to");
+      assert.equal(match.id, direct.id);
+      assert.equal(match.original.receipt, second.id);
+      assert.equal(JSON.parse(String((await call("library_read", match.original.read)).text)).text, direct.text);
+      const [question] = result.context as Array<{ id: string; original: { receipt: string } }>;
+      assert.equal(question.id, seed.id);
+      assert.equal(question.original.receipt, first.id);
+      assert.equal((await call("library_x_posts", { ...look, receipt: first.id })).total, 0);
+      assert.equal((await call("library_x_posts", { ...look, dig })).total, 0);
+      assert.deepEqual(await call("library_receipts", { dig: study }), before);
+      assert.equal(hits, hitsBefore);
     });
 
     await t.test("default browser search and multi-page originals use the client and HTTP API end to end", async () => {

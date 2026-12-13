@@ -2,6 +2,11 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.3.0 — 2026-12-12
+
+- Added `library_x_posts` to find retained public X posts, Articles and direct replies by the question they answer. Results include receipt-backed original reads and a separate, optional follow-up query for questions with no saved reply. The local search makes no provider requests.
+- Extended `firecrawl_scrape` with a physical page cap, automatic or forced OCR, per-page text and optional layout boxes. The evidence reader shows physical page links and coverage gaps.
+
 ## 2.2.0 — 2026-12-12
 
 - X discovery shows article previews, linked sources, reply context, sample composition and observed times. Long searches preserve post links. Counts now show exact UTC intervals in order, flag incomplete coverage and stop on repeated cursors. The four X methods cover breaking developments, low-reach leads and comparable trend windows.

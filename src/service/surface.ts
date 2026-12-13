@@ -20,6 +20,7 @@ export const CORE_ORDER = [
   "library_list",
   "library_detail",
   "library_receipts",
+  "library_x_posts",
   "library_search",
   "library_read",
   "source_info",
@@ -49,9 +50,9 @@ export function firstSentence(text: string): string {
  */
 export function toMcpSchema<
   S extends Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never },
->(schema: S): StandardSchemaWithJSON<S["Encoded"], S["Type"]> {
+>(schema: S, parseOptions?: { onExcessProperty: "error" }): StandardSchemaWithJSON<S["Encoded"], S["Type"]> {
   const codec = schema as unknown as Schema.Codec<S["Type"], S["Encoded"], never, never>;
-  const validator = Schema.toStandardSchemaV1(codec);
+  const validator = Schema.toStandardSchemaV1(codec, { parseOptions });
   const jsonSchema = Schema.toStandardJSONSchemaV1(codec);
   return {
     "~standard": {

@@ -19,9 +19,15 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "<terms>", "sort": "recency" } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_read` and `research_save` for support.
+Call the `x` tool with `{ dig, action, args }`. For example, `{ "dig": "<dig>", "action": "x_search_posts", "args": { "query": "<terms>", "sort": "recency" } }`. Use `source_info`, `method`, `job`, `library_list`, `library_detail`, `library_search`, `library_receipts`, `library_x_posts`, `library_read` and `research_save` for support.
 
-Check relevant existing reads before paying for another. Open the original linked by the result, or page `library_receipts({ dig, source: "x" })` to find its `rawFile`. Use `library_read` and follow `nextOffset`. In `responses[].body` match post references, authors and attachments by ID or media key to `includes.posts` or `includes.tweets`, `includes.users` and `includes.media`. Look for long text, article bodies and expanded URLs. A title or teaser alone cannot establish what an article says.
+Before another paid lookup, use `library_x_posts({ dig, posts: [id] })` for a saved post and its direct replies, quotes and reposts. For a maintainer’s answer, try `library_x_posts({ dig, query: "feature", author: "maintainer" })`. A reply can match via its parent even if its entire body is “yes”. Match the `references` IDs to `context` or other results. Check the actual reply edge and timestamps. No engagement cutoff applies.
+
+For questions mentioning a known author, `followUp.query` suggests an optional targeted `x_search_posts` search. Collect relevant batches via `followUp.nextOffset` before spending, keep the authorized time window and budget, then restart discovery at offset 0. Check `coverage` for earlier attempts and missing originals. An unsampled reply can still exist.
+
+If addressed questions give little, sample recent outgoing posts with `from:maintainer is:reply -is:retweet` and find the topic in their parents via `library_x_posts`. Verify sparse or ambiguous handles against account IDs in the responses or a scoped `x_users` lookup. `authorSource: "mention"` means an exact user ID matched a structured mention on that page. A similar name, unlinked mention or nearby post cannot establish authorship.
+
+Read the evidence with `library_read` using each `original.read`. If `endOffset` is present, read up to that exclusive boundary. Otherwise read the complete file and use `original.pointer`. Inspect additional author or media context in the same response as needed. For other X routes, use the original link or `library_receipts({ dig, source: "x" })`. A title or teaser alone cannot establish what an article says.
 
 Call `source_info({ source: "x" })` before retrieval. Stop and report `failed` when disabled. Check credentials by name only. X API search and counts need `X_BEARER_TOKEN`. Grok needs `XAI_API_KEY`, and indexed `x_web_search` needs `SCRAPECREATORS_API_KEY`. Disclose missing coverage and use `partial` when it affects the result. Never ask for or copy a key. The person can set it via `keys` outside chat.
 

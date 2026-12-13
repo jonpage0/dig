@@ -1,6 +1,8 @@
+import { pdfPages } from "../../sources/firecrawl/pdf.ts";
 import { hostname, plural, shortDate } from "../format.ts";
 import {
   failedCall,
+  excerpt,
   noItems,
   nonEmpty,
   obj,
@@ -73,6 +75,35 @@ export function readWeb(call: EvidenceCall, responseBodies: readonly unknown[]):
   for (const body of responseBodies) {
     const b = obj(body);
     if (!b) continue;
+    if (call.tool === "firecrawl_scrape") {
+      const data = obj(b.data);
+      const options = obj(call.args.pdf);
+      const metadata = obj(data?.metadata);
+      const url = str(metadata?.url) ?? str(metadata?.sourceURL) ?? str(call.args.url);
+      if (data && options && typeof options.maxPages === "number") {
+        const pdf = pdfPages(data, { maxPages: options.maxPages, blocks: options.blocks === true });
+        for (const page of pdf.pages) {
+          const key = "page-" + page.number;
+          pages.set(key, {
+            kind: "page", key, title: `PDF page ${page.number}`,
+            url: url ? url.split("#", 1)[0] + "#page=" + page.number : undefined,
+            excerpt: excerpt(page.markdown, 320),
+            meta: page.layout.length ? [plural(page.layout.length, "layout block")] : [],
+          });
+        }
+        if (!pdf.pages.length && str(data.markdown)) {
+          pages.set("unpaginated", {
+            kind: "page", key: "unpaginated", title: "Document text without physical page attribution",
+            url, excerpt: excerpt(String(data.markdown), 320), meta: [],
+          });
+        }
+        return {
+          action: action(call), items: [...pages.values()],
+          result: [pdf.pages.length ? plural(pdf.pages.length, "page") : "", ...pdf.warnings].filter(Boolean).join(" · "),
+        };
+      }
+      if (url) addPage(pages, { url, title: metadata?.title });
+    }
     for (const r of objs(b.results)) addPage(pages, r);
     for (const r of objs(b.search_results)) addPage(pages, r);
     for (const url of strs(b.citations)) addPage(pages, { url });

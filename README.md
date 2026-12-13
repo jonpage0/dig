@@ -93,14 +93,14 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 41 methods · 96 actions · 46 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 41 methods · 96 actions · 47 tools the model sees, with every source on**
 
-Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 14 core Dig tools (including `open_library` and `method`).
+Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 15 core Dig tools (including `open_library` and `method`).
 
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Source | What you get |
 | :---: | --- | --- |
 | <img src="docs/logos/exa.svg" width="22" height="22" alt=""> | **Exa** | Web search, page text, dynamic highlights and opt-in deep research |
-|  | **Firecrawl** | JS-rendered page scraping to Markdown and single-domain URL mapping |
+|  | **Firecrawl** | JS-rendered pages, PDF extraction with OCR and page coordinates, and site maps |
 |  | **Wayback&nbsp;Machine** | What a web page said on a given date, from the Internet Archive |
 | <img src="docs/logos/github.svg" width="22" height="22" alt=""> | **GitHub** | Repositories, their activity and source code |
 |  | **DeepWiki** | Questions about a public codebase |
@@ -142,6 +142,8 @@ The two shared tools work alongside any source: **Video analysis** inspects a vi
 Ask for a method by name (“use Dig's x-judge method”) or let the assistant choose. Earlier research is reused: ask the assistant to find what you already researched about a topic.
 
 For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
+
+For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 
 To revisit evidence, start with `library_list({ compact: true })`. Use `library_detail` for one question’s reports and follow-ups, `library_receipts` for a page of calls, and `library_read` to read each original. Omitting `compact` keeps the full cards available to existing clients.
 

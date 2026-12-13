@@ -31,7 +31,7 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Wayback Machine (`wayback`) | What a web page said on a given date | None | `wayback_snapshots`, `wayback_read` | `wayback` | Free |
 | GitHub (`github`) | Repositories, their activity and source | Optional `GH_TOKEN` or `GITHUB_TOKEN`, or a `gh` login | `github_search`, `github_inspect`, `github_read` | `github` | Free |
 | Exa (`exa`) | Web search, page text, similar pages, deep research | `EXA_API_KEY` | `exa_search` $, `exa_contents` $, `exa_similar` $, `exa_research` $ † | `exa` | US dollars, as Exa reports |
-| Firecrawl (`firecrawl`) | JS-rendered page scraping to Markdown and single-domain URL mapping | `FIRECRAWL_API_KEY` | `firecrawl_scrape` $, `firecrawl_map` $ | `firecrawl` | Firecrawl credits |
+| Firecrawl (`firecrawl`) | JS-rendered pages, PDF pages with optional OCR and layout, and site maps | `FIRECRAWL_API_KEY` | `firecrawl_scrape` $, `firecrawl_map` $ | `firecrawl` | Firecrawl credits |
 | Papers (`papers`) | Scholarly papers, citations, snippets, full text, PDFs and sections | Optional; see [Papers](#papers) | `papers_semantic_scholar_search`, `papers_semantic_scholar_recommendations`, `papers_semantic_scholar_snippets`, `papers_semantic_scholar_relations`, `papers_openalex_search` $, `papers_openalex_content` $, `papers_multi_search` $ †, `papers_sections` †, `papers_fulltext_read` $ †, `papers_pdf_download` $ † | `papers` | Mostly free; OpenAlex reports a US-dollar usage cost its free daily allowance can cover |
 | YouTube (`youtube`) | Video discovery, transcripts, comments and Gemini video understanding | Optional by route; see [YouTube](#youtube) | `youtube` †, `youtube_transcript` $, `youtube_comments` $, `youtube_analyze` $ †, `youtube_analysis_status` $ † | `youtube`, `youtube-video` (with the helper `youtube-summarizer`) | yt-dlp and Data API free; ScrapeCreators credits; Gemini unknown |
 | X (`x`) | Posts, threads, accounts, followers, search, web-indexed search, counts, X News, Communities and the pictures in posts; Grok's search by meaning | `XAI_API_KEY`, `X_BEARER_TOKEN`; optional `SCRAPECREATORS_API_KEY`, sign-in keys and `TIKHUB_API_KEY` | `xsearch` $ †, `x_post` $, `x_search_posts` $, `x_web_search` $, `x_count_posts` $, `x_users` $, `x_follows` $, `x_news` $, `x_explore` $, `x_bookmarks` $, `x_likes` $, `x_community` $, `x_images` | `x-judge`, `x-breadth`, `x-post`, `x-trace` | xAI in US dollars; X reads as post and account reads; ScrapeCreators credits; see [X](#x) |
@@ -83,9 +83,17 @@ The `youtube` method researches discovery and transcripts; the `youtube-video` m
 
 `GEMINI_API_KEY` is Dig's only Gemini credential name. Keep it separate from `OPENCODE_RESEARCH_GOOGLE_API_KEY`; having one does not set up the other route. Some videos' captions need yt-dlp's proof-of-origin token plugin; without it, yt-dlp skips those captions. Dig never installs programs or reads browser cookies. See [YouTube video understanding](youtube-video.md).
 
+## Firecrawl PDFs
+
+For a public PDF, use the existing `firecrawl_scrape` action with `pdf: { maxPages: 3, mode: "auto", blocks: true }`. The cap counts physical pages from the start. Omit `blocks` when only text is needed. Modes are `fast` for native text, `auto` for OCR fallback and `ocr` for a forced scan. Include Markdown in the requested formats. The raw response retains available page-level text and typed layout blocks when original retention is enabled. Bounding boxes use normalized coordinates. Check page coverage and any difference between physical and printed labels before citing.
+
+Firecrawl charges for parsed pages. `maxCharacters` limits displayed text only. The receipt records the provider’s reported credits. [Firecrawl PDF options](https://docs.firecrawl.dev/features/parse)
+
 ## X
 
 For new developments start with the X API. Use `x_search_posts` with a UTC window and recency order, then inspect the original posts and quoted or parent context. Each request asks for at least ten posts per page, and expansions can increase reads. The listing shows the sample's author and conversation counts, observed dates, Article excerpts, and whether more results exist. Use `x_post` for exact text, threads, reactions and reposts. Conversation replies can belong to other branches. For replies to a particular post, use `in_reply_to_tweet_id:` and check its parent ID.
+
+For short replies, try `library_x_posts({ dig, author: "maintainer", query: "release" })`. This matches an author's response to a post containing the term. The preferred read target in `original.read` points into the same retained file. Use the separate `followUp.nextOffset` to collect any remaining questions mentioning that author. A suggested query holds at most eight parent IDs. Choose the relevant ones before paying for another search. If addressed questions have no replies, check a bounded sample of outgoing replies with `from:maintainer is:reply` and look for the topic in the expanded parents.
 
 Use `x_count_posts` for volume. Compare equal, complete UTC intervals with identical filters. A partial interval marks a shorter period. A partial subtotal indicates gaps or invalid data. Use `x_explore` for a geographic trend snapshot, Spaces or Lists. `x_users`, `x_follows`, `x_news` and `x_community` provide account, network, story and community context.
 

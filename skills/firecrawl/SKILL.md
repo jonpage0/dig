@@ -1,6 +1,6 @@
 ---
 name: firecrawl
-description: Scrape a single public web page into clean Markdown or map a website's URLs via Firecrawl v2, through Dig's tools.
+description: Read one public web page or PDF with physical pages, optional OCR and layout, or map a site's URLs through Dig's Firecrawl connector.
 ---
 
 # Firecrawl web research
@@ -22,13 +22,19 @@ Use only this `dig` MCP server's tools. Another Dig edition's server, methods, C
 Every provider call is a call to the `firecrawl` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `firecrawl` with `action: "firecrawl_scrape"` and `args: { url: … }`. The rest of this method names an action alone (`firecrawl_scrape`) for such a call. The `firecrawl` tool's actions are `firecrawl_scrape` and `firecrawl_map`.
 
 - `source_info` with `source: "firecrawl"` for enablement and readiness;
-- `firecrawl_scrape`: scrape one public `http://` or `https://` URL to clean Markdown (with optional `onlyMainContent`, `formats`, `maxAge`, bounded `waitFor` up to 10,000 ms, and `maxCharacters`);
+- `firecrawl_scrape`: scrape one public `http://` or `https://` URL to clean Markdown (with optional `onlyMainContent`, `formats`, `maxAge`, bounded `waitFor` up to 10,000 ms, `maxCharacters`, and `pdf` for documents);
 - `firecrawl_map`: discover URLs on a public site or section with optional `search` relevance filter and `limit` (default 50, max 200);
 - `research_save` with `source: "firecrawl"` and `agent: "firecrawl"` for the report.
 
 Pass the `dig` handle on every provider call and on `research_save`; Dig uses it to file the evidence, and it never reaches the provider. Use only this source's tool, `firecrawl`, and `source_info`, `method`, `job`, `library_list`, `library_search`, `library_read` and `research_save`.
 
 Call `source_info` before the first provider call. If this source is disabled, stop and return `failed` with that reason: enabling a source is the user's choice in Dig's settings, and another source is never a silent substitute. Firecrawl needs `FIRECRAWL_API_KEY`. Credentials and prerequisites are reported by name, never by value. Never ask for, print, paste or copy a key; the person sets keys outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Read the readiness fields as the server reports them; when a field is absent, let the provider call's own outcome decide instead of assuming readiness.
+
+## Read a public PDF
+
+For physical page evidence pass `{ "url": "https://example.org/report.pdf", "pdf": { "maxPages": 3, "mode": "auto", "blocks": true } }` in `firecrawl_scrape` args. The required cap starts at page 1. Choose only enough pages to answer the question. Firecrawl bills per parsed page. `maxCharacters` bounds the displayed text only. A second request for more pages can bill the earlier pages again.
+
+Use `auto` for native text with OCR fallback, `fast` for native text alone, or `ocr` for scans. Omit `blocks` unless coordinates or layout matter. Check coverage, physical page numbers, layout quality, and any difference from printed page labels. A missing page or an unnumbered fallback cannot establish a page citation. Verify the page and any quoted rows against the retained response before citing. The original includes the provider’s blocks, spans and confidence values when available.
 
 ## Map selectively, then scrape what matters
 

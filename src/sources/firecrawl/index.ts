@@ -31,6 +31,7 @@ import {
   type ScrapeFormat,
   type SitemapMode,
 } from "./client.ts";
+import { pdfPages } from "./pdf.ts";
 
 export { reportedFirecrawlCredits, validatePublicHttpUrl } from "./client.ts";
 
@@ -42,6 +43,15 @@ export const firecrawlScrapeSchema = Schema.Struct({
   url: Schema.String.check(Schema.isMinLength(1)).annotate({
     description: "Public http(s) URL to scrape.",
   }),
+  pdf: Schema.optionalKey(Schema.Struct({
+    maxPages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description: "Required PDF page cap from the first page. Firecrawl charges per page parsed.",
+    }),
+    mode: Schema.optionalKey(Schema.Literals(["auto", "fast", "ocr"])),
+    blocks: Schema.optionalKey(Schema.Boolean.annotate({
+      description: "Request typed layout blocks and normalized bounding boxes for each physical page.",
+    })),
+  })),
   formats: Schema.optionalKey(
     Schema.Array(Schema.Literals(SCRAPE_FORMATS)).check(Schema.isMinLength(1)).annotate({
       description: "Output formats (default: ['markdown']).",
@@ -100,9 +110,8 @@ export const firecrawlMapSchema = Schema.Struct({
 export const firecrawlScrapeAction = defineAction({
   name: "firecrawl_scrape",
   description:
-    "Scrape a single public web page into clean Markdown (and optional HTML or page links) via Firecrawl v2. " +
-    "Handles JavaScript-rendered pages, strips navigation chrome by default, and supports bounded render waits (up to 10s). " +
-    "Single URL only; never retries paid requests. Bills Firecrawl credits per request.",
+    "Read one public URL as Markdown or request PDF pages with pdf.maxPages, optional mode auto/fast/ocr and blocks for coordinates. " +
+    "Supports JavaScript rendering, optional HTML and links. PDFs are billed per parsed page. No paid retries.",
   schema: firecrawlScrapeSchema,
   billing: firecrawlBilling,
   execute: (args, ctx) =>
@@ -172,6 +181,16 @@ export const firecrawlScrapeAction = defineAction({
         onlyMainContent,
         timeout: PROVIDER_TIMEOUT_MS,
       };
+      if (args.pdf) {
+        if (!formats.includes("markdown")) return failed("PDF parsing requires markdown in formats.");
+        body.parsers = [{
+          type: "pdf",
+          mode: args.pdf.mode ?? "auto",
+          maxPages: args.pdf.maxPages,
+          pages: true,
+          blocks: args.pdf.blocks ?? false,
+        }];
+      }
       if (maxAge !== undefined) body.maxAge = maxAge;
       if (waitFor !== undefined) body.waitFor = waitFor;
 
@@ -207,6 +226,7 @@ export const firecrawlScrapeAction = defineAction({
         ? data.links.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
         : [];
 
+      const pdf = args.pdf ? pdfPages(data, args.pdf) : null;
       const details: Record<string, unknown> = {
         provider: "firecrawl",
         url: sourceURL,
@@ -215,9 +235,16 @@ export const firecrawlScrapeAction = defineAction({
         ...(cacheState ? { cacheState } : {}),
         creditsUsed,
         formats,
+        ...(pdf && args.pdf ? { pdf: {
+          mode: args.pdf.mode ?? "auto", maxPages: args.pdf.maxPages,
+          numPages: pdf.parsed, totalPages: pdf.total,
+          pagesReturned: pdf.pages.length, blocksRequested: args.pdf.blocks ?? false,
+          warnings: pdf.warnings,
+        } } : {}),
       };
 
       const hasRequestedContent =
+        pdf?.pages.some((page) => page.markdown.trim() || page.layout.length) ||
         (formats.includes("markdown") && Boolean(markdown)) ||
         (formats.includes("html") && Boolean(html)) ||
         (formats.includes("links") && links.length > 0);
@@ -228,6 +255,7 @@ export const firecrawlScrapeAction = defineAction({
             `Firecrawl scrape returned no content for ${target.href}: ${redactText(pageError, knownSecrets())}`,
           );
         }
+        if (pdf && !pdf.pages.length) return failed("Firecrawl returned no usable PDF pages or document text.", details);
         return outcome(
           "empty",
           `Firecrawl scraped ${target.href} (${formatCreditsNote(creditsUsed)}${statusCode !== undefined ? `; target HTTP ${statusCode}` : ""}) but returned no readable content.`,
@@ -242,6 +270,11 @@ export const firecrawlScrapeAction = defineAction({
       if (cacheState) metaParts.push(`Cache: ${cacheState}`);
       metaParts.push(`Usage: ${formatCreditsNote(creditsUsed)}`);
       header.push(metaParts.join(" | "));
+      if (pdf) {
+        header.push(`PDF pages parsed: ${pdf.parsed ?? (pdf.pages.length || "unknown")} of ${pdf.total ?? "unknown"}. Numbered pages returned: ${pdf.pages.length}.`);
+        if (args.pdf?.blocks) header.push("Layout boxes use normalized [x0, y0, x1, y1] coordinates within the page.");
+        header.push(...pdf.warnings.map((warning) => "Coverage: " + warning));
+      }
       if (description) header.push(`Description: ${description}`);
       if (pageError) header.push(`Warning from target page: ${redactText(pageError, knownSecrets())}`);
       header.push("");
@@ -256,21 +289,22 @@ export const firecrawlScrapeAction = defineAction({
           truncated = true;
           return;
         }
-        const slice = content.length > remaining ? content.slice(0, remaining) : content;
+        const slice = content.length > remaining ? content.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, "") : content;
         if (content.length > remaining) truncated = true;
         remaining -= slice.length;
         if (heading) sections.push(heading, "");
-        sections.push(slice);
-        if (content.length > slice.length) {
-          sections.push(
-            `\n[Truncated at ${maxCharacters} characters; full response is in the retained original when keep_raw is enabled.]`,
-          );
-        }
-        sections.push("");
+        sections.push(slice, "");
       };
 
-      if (formats.includes("markdown") && markdown) {
-        pushBudgeted(formats.length > 1 ? "## Markdown" : null, markdown);
+      if (pdf?.pages.length) {
+        for (const page of pdf.pages) {
+          pushBudgeted(`## PDF page ${page.number}`, page.markdown.trim() || "(No text on this page.)");
+          if (page.layout.length) pushBudgeted("Layout", page.layout.join("\n"));
+        }
+      }
+      if (formats.includes("markdown") && markdown && !pdf?.pages.some((page) => page.markdown.trim())) {
+        const heading = pdf ? "## Document text without physical page attribution" : formats.length > 1 ? "## Markdown" : null;
+        pushBudgeted(heading, markdown);
       }
       if (formats.includes("html") && html) {
         pushBudgeted("## HTML", html);
@@ -285,8 +319,11 @@ export const firecrawlScrapeAction = defineAction({
         pushBudgeted(`## Links (${links.length})`, listText);
       }
 
-      const totalCharacters = markdown.length + html.length;
-      return outcome("success", `${header.join("\n")}\n${sections.join("\n").trim()}`, {
+      if (truncated) sections.push(`[Truncated at ${maxCharacters} characters. See the original if retained.]`);
+      const pageCharacters = pdf?.pages.reduce((sum, page) => sum + page.markdown.length, 0);
+      const totalCharacters = (pageCharacters || markdown.length) + html.length;
+      const partial = pdf && (pdf.warnings.length > 0 || pageError || (statusCode !== undefined && statusCode >= 400));
+      return outcome(partial ? "partial" : "success", `${header.join("\n")}\n${sections.join("\n").trim()}`, {
         ...details,
         totalCharacters,
         truncated,
@@ -427,12 +464,12 @@ export const firecrawlSource: SourcePlugin = defineSource({
   id: "firecrawl",
   group: "web",
   label: "Firecrawl",
-  description: "Single-page Markdown scraping and site URL mapping",
+  description: "Public web pages, page-capped PDF extraction and site URL mapping",
   about:
-    "Turns a single public web page into clean Markdown (including JavaScript-rendered pages) and maps discovered URLs on a site with optional relevance filtering. Bounded to single-page scrapes and URL maps without multi-page crawls.",
+    "Reads one public page or document at a time. PDF options include OCR, physical page numbers and layout boxes. Maps URLs on a site with optional relevance filtering.",
   providers: [{ name: "Firecrawl", url: "https://firecrawl.dev" }],
   billing:
-    "Firecrawl credits per request, from your Firecrawl account. Dig records the credits each response reports, and shows cost as unknown when a response omits them.",
+    "Firecrawl credits. PDF parsing is billed per page. Dig records actual reported usage and marks omitted charges as unknown.",
   env: ["FIRECRAWL_API_KEY"],
   keys: ["FIRECRAWL_API_KEY"],
   credential: "FIRECRAWL_API_KEY",

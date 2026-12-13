@@ -49,6 +49,7 @@ import { isUnpaidCall, type SourcePlugin, type ToolProgress } from "../core/plug
 import { ProgressHub, type LiveProgress } from "../core/progress.ts";
 import type { DigManagedRuntime } from "../core/runtime.ts";
 import { SearchService } from "../core/search.ts";
+import { LibraryXPostsInput, retainedXPosts } from "../sources/x/library.ts";
 import { SetupService } from "../core/setup.ts";
 import { knownSecrets, redactRecord, SECRET_NAME_PATTERN } from "../core/secrets.ts";
 import {
@@ -1147,7 +1148,9 @@ async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string):
             helper: m.helper,
             tools: m.helper
               ? ["library_read"]
-              : ["source_info", "library_list", "library_detail", "library_receipts", "library_search", "library_read", "research_save", ...actionNames],
+              : ["source_info", "library_list", "library_detail", "library_receipts",
+                  ...(plugin.id === "x" ? ["library_x_posts"] : []),
+                  "library_search", "library_read", "research_save", ...actionNames],
             workerDefault: {
               model: g.model,
               effort: g.effort,
@@ -1651,6 +1654,40 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
         return reply(
           { dig, calls, total: matches.length, nextOffset },
           `${calls.length} of ${matches.length} receipts${nextOffset === null ? "" : `; continue at offset ${nextOffset}`}.`,
+        );
+      } catch (error) {
+        return refused(errorText(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    "library_x_posts",
+    {
+      title: "Find saved X posts and direct replies",
+      description:
+        "Free local search in one dig's retained X API post searches, lookups and user timelines. Find an author's reply by words in the parent, including replies such as 'yes'. Matches link to original objects. Follow-up queries are suggestions only. Check coverage before inferring absence.",
+      inputSchema: toMcpSchema(LibraryXPostsInput, { onExcessProperty: "error" }),
+      outputSchema: toMcpSchema(Schema.Struct({
+        dig: Schema.String,
+        status: Schema.String,
+        matches: Schema.Array(Schema.Struct({ id: Schema.String, via: Schema.String })),
+        context: Schema.Array(Schema.Struct({ id: Schema.String })),
+        total: Schema.Int,
+        nextOffset: Schema.NullOr(Schema.Int),
+      })),
+      annotations: READ_ONLY,
+    },
+    async (args, ctx) => {
+      try {
+        const item = await getDig(args.dig);
+        const result = await retainedXPosts(args, item.calls, (file, limit) =>
+          runtime.runPromise(Effect.flatMap(LibraryService, (lib) => lib.readFile(file, 0, limit))),
+          ctx.mcpReq.signal, item.session);
+        return reply(result,
+          `${result.matches.length} of ${result.total} matches in ${result.coverage.postIds} saved X posts · ${result.status}. ` +
+          (result.followUp ? `${result.followUp.total} possible questions without a saved reply. ` : "") +
+          "Use original.read with library_read to verify.",
         );
       } catch (error) {
         return refused(errorText(error));

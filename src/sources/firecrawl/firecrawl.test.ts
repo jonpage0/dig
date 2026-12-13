@@ -6,6 +6,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { FreeHttp, makeFreeClient, makePaidClient, PaidHttp } from "../../core/http.ts";
+import { readWeb } from "../../ui/evidence/web.ts";
 import {
   decodeActionArgs,
   executeAction,
@@ -234,6 +235,93 @@ describe("firecrawl source plugin (Effect 4.1.5)", () => {
     assert.equal(omittedOut.status, "success");
     assert.equal(omittedOut.details?.cost, null);
     assert.match(omittedOut.text, /credits not reported \(cost unknown\)/);
+  });
+
+  it("requests bounded physical PDF pages and exposes layout with real credit usage", async () => {
+    const url = "https://example.org/results.pdf";
+    const args = { url, pdf: { mode: "ocr" as const, maxPages: 2, blocks: true } };
+    const data = {
+      metadata: { numPages: 2, totalPages: 3, creditsUsed: 2 },
+      markdown: "Merged document text",
+      pages: [
+        { pageNumber: 2, markdown: "Printed page 1" },
+        { pageNumber: 1, markdown: "Study cover" },
+      ],
+      blocks: [1, 2].map((pageNumber) => ({
+        pageNumber, width: 120, height: 200, status: "ok",
+        items: [{ id: `p${pageNumber}.b0`, type: "title", bbox: [0, 0.1, 1, 0.4], content: "Title", markdownSpan: null }],
+      })),
+    };
+    const { calls, layer } = makeMockLayer(() => ({ payload: { success: true, data } }));
+    const { ctx, kept } = makeCtx();
+    const out = await Effect.runPromise(executeAction(firecrawlScrapeAction, args, ctx).pipe(Effect.provide(layer)));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].body.parsers, [{ type: "pdf", mode: "ocr", maxPages: 2, pages: true, blocks: true }]);
+    assert.equal(out.status, "partial");
+    assert.match(out.text, /Only 2 of 3 physical pages/);
+    assert.match(out.text, /## PDF page 1\s+Study cover[\s\S]*## PDF page 2\s+Printed page 1/);
+    assert.match(out.text, /p2.b0 · title · \[0, 0.1, 1, 0.4\]/);
+    assert.doesNotMatch(out.text, /Merged document text/);
+    assert.deepEqual(out.details?.cost, [{ amount: 2, unit: "Firecrawl credits" }]);
+    assert.deepEqual(kept[0].body, { success: true, data });
+    const preview = readWeb({ source: "firecrawl", tool: "firecrawl_scrape", args, status: out.status }, [kept[0].body]);
+    assert.equal(preview.items[1].url, url + "#page=2");
+    assert.equal(preview.items[1].excerpt, "Printed page 1");
+    assert.match(preview.result!, /Only 2 of 3/);
+  });
+
+  it("requires a valid PDF page cap and Markdown, and distinguishes missing page evidence", async () => {
+    const url = "https://example.org/document";
+    for (const pdf of [{}, { maxPages: 0 }, { maxPages: 1.5 }, { maxPages: 2, mode: "maybe" }, { maxPages: 2, box: true }]) {
+      assert.equal(decodeActionArgs(firecrawlScrapeAction, { url, pdf }).ok, false);
+    }
+    const { calls, layer } = makeMockLayer(() => ({
+      payload: { success: true, data: { markdown: "Text with no page metadata", metadata: { numPages: 1, totalPages: 9 } } },
+    }));
+    const pdf = { maxPages: 1 };
+    const rejected = await Effect.runPromise(
+      executeAction(firecrawlScrapeAction, { url, pdf, formats: ["html"] }, makeCtx().ctx).pipe(Effect.provide(layer)),
+    );
+    assert.equal(rejected.status, "failed");
+    assert.equal(calls.length, 0);
+    const out = await Effect.runPromise(
+      executeAction(firecrawlScrapeAction, { url, pdf }, makeCtx().ctx).pipe(Effect.provide(layer)),
+    );
+    assert.deepEqual(calls[0].body.parsers, [{ type: "pdf", mode: "auto", maxPages: 1, pages: true, blocks: false }]);
+    assert.equal(out.status, "partial");
+    assert.equal(out.details?.cost, null);
+    assert.match(out.text, /Text with no page metadata/);
+    assert.match(out.text, /Only 1 of 9 physical pages/);
+    assert.doesNotMatch(out.text, /## PDF page/);
+  });
+
+  it("refuses invented PDF coordinates and preserves the difference between page and output limits", async () => {
+    const args = { url: "https://example.org/notes.pdf", pdf: { maxPages: 2, mode: "fast" as const, blocks: true } };
+    const mock = makeMockLayer(() => ({ payload: {
+      success: true, creditsUsed: 1,
+      data: {
+        metadata: { numPages: 1, totalPages: 1 },
+        pages: [{ pageNumber: 1, markdown: "Sample" }, { pageNumber: 1, markdown: "Bad duplicate" }],
+        blocks: [{ pageNumber: 1, items: [{ id: "p1.b0", type: "text", bbox: [0.1, 1.2, 0.3, 0.5] }] }],
+      },
+    } }));
+    const invalid = await Effect.runPromise(executeAction(firecrawlScrapeAction, args, makeCtx().ctx).pipe(
+      Effect.provide(mock.layer),
+    ));
+    assert.equal(invalid.status, "partial");
+    assert.doesNotMatch(invalid.text, /Bad duplicate|1\.2/);
+    assert.match(invalid.text, /box unavailable/);
+    const full = makeMockLayer(() => ({ payload: { success: true, data: {
+      metadata: { numPages: 2, totalPages: 2 },
+      pages: [{ pageNumber: 1, markdown: "a".repeat(500) }, { pageNumber: 2, markdown: "second" }],
+    } } }));
+    const result = await Effect.runPromise(executeAction(firecrawlScrapeAction, {
+      ...args, pdf: { ...args.pdf, blocks: false }, maxCharacters: 500,
+    }, makeCtx().ctx).pipe(Effect.provide(full.layer)));
+    assert.equal(result.status, "success");
+    assert.equal(result.details?.truncated, true);
+    assert.match(result.text, /Truncated at 500/);
+    assert.doesNotMatch(result.text, /second/);
   });
 
   it("scrape supports html and links formats and truncates cleanly at maxCharacters", async () => {

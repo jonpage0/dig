@@ -743,7 +743,7 @@ export const POST_READS = "X post reads";
 export const ACCOUNT_READS = "X account reads";
 export const VIA_TIKHUB = "via TikHub";
 
-const isPost = (item: Json) =>
+export const isPost = (item: Json) =>
   typeof item.text === "string" || rec(item.note_post) !== null || rec(item.note_tweet) !== null ||
   rec(item.article) !== null || str(item.article_title) !== null;
 
@@ -950,13 +950,13 @@ export function contextLine(post: Json): string | null {
   return pairs.size ? `Context annotations: ${[...pairs].join("; ")}` : null;
 }
 
-function excerpt(text: string, limit: number): string {
+export function excerpt(text: string, limit: number): string {
   if (text.length <= limit) return text;
   if (limit < 1) return "";
   return `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
-function articleLinks(article: Json | null): string[] {
+export function articleLinks(article: Json | null): string[] {
   const urls = recs(rec(article?.entities)?.urls).flatMap((link) => {
     const url = str(link.unwound_url) ?? str(link.expanded_url) ?? str(link.text) ?? str(link.url);
     return url && /^https?:\/\//i.test(url) ? [url] : [];
