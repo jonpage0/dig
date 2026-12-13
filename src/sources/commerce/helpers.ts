@@ -1165,7 +1165,7 @@ export function nexscopeReviewProductSummary(payload: Record<string, unknown>): 
 export function extractAsinFromAmazonUrl(value: string): string | null {
   try {
     const url = new URL(value);
-    const match = url.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i);
+    const match = url.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/i);
     return match?.[1]?.toUpperCase() || null;
   } catch {
     return null;

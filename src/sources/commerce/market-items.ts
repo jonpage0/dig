@@ -45,6 +45,13 @@ export function productUrl(market: Market, id: string, site?: string): string {
   }
 }
 
+/** Absent is different from conflicting or unusable selection parameters. */
+export function selectedOption(params: URLSearchParams, keys = ["skuId", "sku_id", "skuIdStr"]) {
+  const all = keys.flatMap(k => params.getAll(k));
+  if (!all.length) return undefined;
+  return all.length === 1 && /^[1-9]\d{0,29}$/.test(all[0]) ? all[0] : null;
+}
+
 // Parse locally. The provider gets a clean identifier (Nexscope AliExpress gets a canonical URL).
 export function parseListing(input: string): { market: Market; id: string; site?: string } | undefined {
   const url = link(input);

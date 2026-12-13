@@ -93,7 +93,7 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 41 methods · 104 actions · 47 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 42 methods · 110 actions · 47 tools the model sees, with every source on**
 
 Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 15 core Dig tools (including `open_library` and `method`).
 
@@ -126,7 +126,7 @@ Each source and each shared tool is one tool, named after it (`hackernews`, `x`,
 | <img src="docs/logos/tiktok.svg" width="22" height="22" alt=""> | **TikTok&nbsp;ads** | Creative Center analytics and the Ad Library |
 | <img src="docs/logos/polymarket.svg" width="22" height="22" alt=""> | **Polymarket** | Prediction-market odds |
 |  | **SEC&nbsp;EDGAR** | SEC filings (10-K, 10-Q, 8-K, S-1, 13F, Form 4) and structured XBRL company financials |
-|  | **Commerce** | Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Product search, variants, suppliers, image matches and reviews |
+|  | **Commerce** | Amazon, Chinese marketplaces, Shopify variants, supplier photos, buyer reviews, freight and order costs |
 |  | **DataForSEO** | Search results, keywords, rankings and backlinks; Google Trends, Google ads, and app-store and Trustpilot reviews |
 | <img src="docs/logos/reddit.svg" width="22" height="22" alt=""> | **TikHub&nbsp;Reddit** | Advanced Reddit discovery and enrichment |
 
@@ -143,7 +143,7 @@ Ask for a method by name (“use Dig's x-judge method”) or let the assistant c
 
 For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
 
-For sourcing, try “Find a 6 mm aluminum encoder knob on AliExpress and use its photo to find 1688 candidates. Verify dimensions, pack quantities, supplier profiles and price breaks.” Dig keeps promotional, retail and wholesale prices distinct when the marketplace provides them. See [marketplace research](docs/sources.md#marketplace-research).
+For cross-market research, try “Use Dig’s sourcing skill on this listing. Who makes this version? What do Chinese owners say? Compare the cost of one delivered to the US, the easiest purchase and a better alternative.” The [sourcing skill](skills/sourcing/SKILL.md) follows specific variants, checks manufacturer claims and shows what is missing from a delivered price. Alibaba.com and eBay page coverage depends on document retrieval. See [marketplace research](docs/sources.md#marketplace-research).
 
 For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 

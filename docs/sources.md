@@ -1,6 +1,6 @@
 # Sources and their keys
 
-Dig has 30 research sources and 2 shared tools, with 104 actions between them and 35 research methods (41 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
+Dig has 30 research sources and 2 shared tools, with 110 actions between them and 35 research methods (42 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
 
 ```json
 { "dig": "<the handle dig_start returned>", "action": "x_post", "args": { "posts": ["https://x.com/…/status/…"] } }
@@ -46,7 +46,7 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Telegram (`telegram`) | Public channel previews and posts | `SCRAPECREATORS_API_KEY` | `scrapecreators_telegram` $ | `telegram` | ScrapeCreators credits |
 | China social (`china_social`) | Search and read seven Chinese platforms, Douyin and Baidu indices, WeChat rankings | `TIKHUB_API_KEY` for default search, `JUSTONE_API_KEY` for direct reads, trends or explicitly selected search | `china_social_search` $, `china_social_read` $, `china_social_trends` $ | `china-social` | Unknown |
 | SEC EDGAR (`sec`) | SEC filings (10-K, 10-Q, 8-K, S-1, 13F, Form 4), submission histories and XBRL financials | None (optional `SEC_USER_AGENT`) | `sec_search`, `sec_company`, `sec_facts` | `sec` | Free |
-| Commerce (`commerce`) | Amazon research, marketplace search, variants, image matches, supplier checks and reviews | Scrape.do, Nexscope or Just One by route | `commerce_search` $, `commerce_product` $, `commerce_history` $, `commerce_reviews` $, `commerce_discover` $, `commerce_market_search` $ †, `commerce_market_product` $ †, `commerce_market_reviews` $, `commerce_image_search` $, `commerce_supplier` $ | `commerce` | Reported Scrape.do or Nexscope credits, otherwise unknown |
+| Commerce (`commerce`) | Marketplace search, supplier checks, variants, photos and order costs | Keyless tools plus Scrape.do, Nexscope or Just One by route | `commerce_search` $, `commerce_product` $, `commerce_history` $, `commerce_reviews` $, `commerce_discover` $, `commerce_market_search` $ †, `commerce_market_product` $ †, `commerce_market_reviews` $, `commerce_image_search` $, `commerce_supplier` $, `commerce_resolve`, `commerce_storefront`, `commerce_prepare_image` $, `commerce_1688_gallery` $, `commerce_1688_shipping` $, `commerce_landed_cost` | `commerce` | Reported Scrape.do or Nexscope credits, otherwise unknown |
 | Florida Health Finder (`fl_ahca`) | Facility and physician procedure volumes | None | `fl_ahca_choices`, `fl_ahca_facilities`, `fl_ahca_physicians` | `fl-ahca` | Free |
 | Florida MQA (`fl_mqa`) | Practitioner records and NPI lookups | None | `fl_mqa_search`, `fl_mqa_verify`, `fl_mqa_npi` | `fl-mqa` | Free |
 | Florida insurance (`fl_insurance`) | Rate filings and benefit summaries | None. Poppler for page text | `fl_insurance_search`, `fl_insurance_filing`, `fl_insurance_sbc`, `fl_insurance_sbc_read` | `fl-insurance` | Free |
@@ -58,16 +58,21 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Video analysis (`video`, shared tool) | A supplied video or clip, through Elorian Glimpse | `ELORIAN_API_KEY` | `video_analyze` $ † | helper `video-analyze` | Unknown (tokens shown) |
 | Evidence ranking (`evidence`, shared tool) | A reading order for supplied excerpts, through TypeSafe Jev | `TYPESAFE_API_KEY` | `evidence_rank` $ | helper `evidence-rank` | Unknown (tokens shown) |
 
-Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 104 actions of which 39 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 41 methods.
+Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 110 actions of which 42 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup`, `sourcing` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 42 methods.
 
-A method is a set of instructions for researching one source: what to search, how to weigh it and how to write the report. Your assistant reads one with the `method` tool, or receives it from the host as a prompt or skill. One key can cover several sources: ScrapeCreators serves several social sources, the ad libraries and hosted YouTube transcripts; TikHub serves advanced Reddit, China social, TikTok ads and some X reads.
+A source method gives instructions for researching one source, including what to search, how to weigh it and how to write the report. Your assistant reads one with the `method` tool, or receives it from the host as a prompt or skill. One key can cover several sources: ScrapeCreators serves several social sources, the ad libraries and hosted YouTube transcripts; TikHub serves advanced Reddit, China social, TikTok ads and some X reads.
 
 ## Marketplace research
+
+Use the [sourcing workflow](../skills/sourcing/SKILL.md) to compare sellers and trace a product. It uses the ordinary source reports. For eBay and international Alibaba.com, it guides a document lookup with Exa. Those pages can be incomplete, cached or unavailable.
+
+- With Commerce enabled, `commerce_resolve` handles full marketplace URLs locally and recognizes Amazon, AliExpress and eBay short links. `commerce_storefront` reads public Shopify product JSON. `commerce_landed_cost` calculates a USD order subtotal from supplied USD or CNY amounts and a dated exchange rate when needed. All three work without keys.
+- Just One can convert a public Amazon, eBay or Shopify item-photo URL for a separate 1688 search. The gallery route lists supplier images for visual inspection. A freight estimate covers only the Chinese leg.
 
 - Amazon uses `SCRAPE_DO_API_KEY` or `SCRAPEDO_API_TOKEN` for current listings, offers and discovery. `NEXSCOPE_API_KEY` provides Amazon reviews and history.
 - `JUSTONE_API_KEY` provides keyword and detail lookups on AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Taobao includes Tmall unless you request Tmall only. Reviews cover Taobao, Tmall, 1688 and JD. Check a 1688 member or a Taobao/Tmall shop with `commerce_supplier`. A successful keyword search does not guarantee detail, profile or review coverage.
 - `NEXSCOPE_API_KEY` is an explicit alternative for AliExpress and 1688 searches and products. Both providers support finding 1688 offers from a public catalog photo. A similar image or marketplace factory flag alone cannot establish manufacturing origin. International Alibaba.com is a separate market.
-- See [examples and filters](../skills/commerce/references/marketplaces.md). Unknown costs stay unknown. Each lookup can incur a charge. Dig never switches providers automatically.
+- See [examples and filters](../skills/commerce/references/marketplaces.md). Unknown costs stay unknown. Each paid lookup can incur a charge. Dig never switches providers automatically.
 
 ## GitHub
 

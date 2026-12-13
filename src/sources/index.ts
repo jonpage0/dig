@@ -342,6 +342,7 @@ export function allMethodsFor(ids: readonly string[] = ALL_SOURCE_IDS): string[]
     "dig",
     "library",
     "setup",
+    "sourcing",
     ...selectedSources(ids).flatMap((s) => [
       ...sourceSkills(s),
       ...(s.helpers ?? []),

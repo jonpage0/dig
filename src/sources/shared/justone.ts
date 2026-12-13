@@ -21,11 +21,20 @@ type Reply = {
   readonly requestId: string | null;
 };
 
-/** Only fixed read endpoints. Keep the path as evidence, never the token-bearing URL. */
-export function justOneGet(
+type Context = Pick<ActionContext, "signal" | "keep">;
+export const justOneGet = (path: `/api/${string}`, params: Params, ctx: Context) =>
+  request(path, params, ctx);
+
+/** Only the validated public catalog URL reaches the conversion service. */
+export const prepareCatalogImage = (url: string, ctx: Context) =>
+  request("/api/1688/convert-image/v1", {}, ctx, { url, searchApiEndpoint: "standard" });
+
+/** Only fixed endpoints. Keep the path as evidence, never the token-bearing URL. */
+function request(
   path: `/api/${string}`,
   params: Params,
-  ctx: Pick<ActionContext, "signal" | "keep">,
+  ctx: Context,
+  conversion?: { url: string; searchApiEndpoint: "standard" },
 ): Effect.Effect<Reply | ProviderFailure, never, PaidHttp> {
   return Effect.gen(function* () {
     const token = process.env.JUSTONE_API_KEY?.trim();
@@ -37,7 +46,8 @@ export function justOneGet(
     url.searchParams.set("token", token);
     const call = yield* Effect.result(paidRequest({
       url: url.href,
-      method: "GET",
+      method: conversion ? "POST" : "GET",
+      ...(conversion ? { body: conversion } : {}),
       headers: { Accept: "application/json" },
       followRedirects: false,
       signal: ctx.signal,

@@ -95,7 +95,8 @@ describe("commerce source plugin", () => {
     assert.deepEqual(
       commerceSource.actions.map((a) => a.name),
       ["commerce_search", "commerce_product", "commerce_history", "commerce_reviews", "commerce_discover",
-        "commerce_market_search", "commerce_market_product", "commerce_market_reviews", "commerce_image_search", "commerce_supplier"],
+        "commerce_market_search", "commerce_market_product", "commerce_market_reviews", "commerce_image_search", "commerce_supplier",
+        "commerce_resolve", "commerce_storefront", "commerce_prepare_image", "commerce_1688_gallery", "commerce_1688_shipping", "commerce_landed_cost"],
     );
   });
 

@@ -48,8 +48,8 @@ const ANTIGRAVITY = {
   license: 'MIT',
   keywords: ['research', 'evidence', 'mcp'],
 };
-// The three methods every installation has take their glyph here; a source's methods take theirs from the glyph table.
-const OWN_GLYPHS = { dig: 'shovel', library: 'library-big', setup: 'sliders-horizontal' };
+// The core methods every installation has take their glyph here; a source's methods take theirs from the glyph table.
+const OWN_GLYPHS = { dig: 'shovel', library: 'library-big', setup: 'sliders-horizontal', sourcing: 'scan-search' };
 
 async function files(dir) {
   const out = [];
@@ -62,7 +62,7 @@ async function files(dir) {
 const frontMatter = text => Object.fromEntries((/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '').split(/\r?\n/).map(line => /^([a-z-]+):\s*(.*)$/.exec(line)).filter(Boolean).map(([, key, value]) => [key, value.replace(/^(['"])(.*)\1$/, '$2')]));
 const shorten = (text, max = 72) => { const sentence = text.split(/(?<=\.)\s/)[0].replace(/\.$/, ''); if (sentence.length <= max) return sentence; const cut = sentence.slice(0, max - 1).replace(/[\s,;:]+\S*$/, ''); return `${cut}…`; };
 
-/** The catalog entry a method belongs to, as the service's methods module reads it; null for dig, library and setup. */
+/** The catalog entry a method belongs to, as the service's methods module reads it; null for core methods. */
 const owner = new Map(SOURCES.flatMap(s => [...sourceSkills(s), ...(s.helpers ?? []), ...(s.helperSkill ? [s.helperSkill] : [])].map(name => [name, s])));
 const label = name => { const m = owner.get(name); if (!m) return name === 'dig' ? null : name[0].toUpperCase() + name.slice(1); return name === m.id || name === m.helperSkill ? m.label : `${m.label} ${name.startsWith(`${m.id}-`) ? name.slice(m.id.length + 1).replaceAll('-', ' ') : name.replaceAll('-', ' ')}`; };
 const glyph = name => OWN_GLYPHS[name] ?? glyphFor(owner.get(name)?.id, name);
@@ -77,12 +77,12 @@ function antigravitySkill(name, text) {
 /**
  * agents/openai.yaml for one method: its display name, short description and icon, generated from the method and the
  * glyph table. A source's methods are reached through the dig method's routing or by name, never implicitly; the
- * three every installation has, and the shared tools' helpers, a person may run directly.
+ * core methods, and the shared tools' helpers, a person may run directly.
  */
 function openaiYaml(name, description, prompts) {
   const m = owner.get(name); const icon = `../../assets/skills/${glyph(name)}.svg`;
   const short = m && name === m.id ? m.description : shorten(description);
-  const prompt = { dig: prompts[0], library: prompts[1], setup: prompts[2] }[name] ?? `Use $dig:${name} for this question.`;
+  const prompt = { dig: prompts[0], library: prompts[1], setup: prompts[2], sourcing: 'Use $dig:sourcing to trace this product to its supplier, compare delivered costs and check better alternatives.' }[name] ?? `Use $dig:${name} for this question.`;
   const implicit = isImplicit(name);
   return ['interface:', `  display_name: ${JSON.stringify(label(name) ? `Dig · ${label(name)}` : 'Dig')}`, `  short_description: ${JSON.stringify(short)}`, `  icon_small: ${JSON.stringify(icon)}`, `  icon_large: ${JSON.stringify(icon)}`, `  brand_color: ${JSON.stringify(BRAND)}`, `  default_prompt: ${JSON.stringify(prompt)}`,
     ...(implicit ? [] : ['policy:', `  # Reached through the dig method's source_info routing or an explicit $dig:${name} mention.`, '  allow_implicit_invocation: false']), ''].join('\n');

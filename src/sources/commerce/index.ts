@@ -8,7 +8,11 @@
  */
 import { Effect, Schema } from "effect";
 import { JUSTONE_PROVIDER } from "../shared/justone.ts";
-import { imageSearchAction, marketSearchAction, supplierAction } from "./market-search.ts";
+import { imageSearchAction, marketSearchAction, prepareImageAction, supplierAction } from "./market-search.ts";
+import { landedCostAction } from "./landed-cost.ts";
+import { resolveAction } from "./listing.ts";
+import { storefrontAction } from "./storefront.ts";
+import { galleryAction, shippingAction } from "./wholesale.ts";
 import { marketProductAction, marketReviewsAction } from "./market-detail.ts";
 import type { KeepRaw, PaidHttp } from "../../core/http.ts";
 import {
@@ -1398,24 +1402,23 @@ export const commerceSource: SourcePlugin = defineSource({
   id: "commerce",
   group: "markets",
   label: "Commerce",
-  description: "Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu products and supplier research",
+  description: "Listings, variants, supplier photos, reviews and landed costs",
   about:
-    "Amazon search, offers and deals, reviews and history. Research Chinese marketplaces by keyword or listing, compare variants and price tiers, and trace 1688 images to shops and factories.",
+    "Resolve marketplace links and read public Shopify products. Search Amazon and Chinese marketplaces, compare variants and trace catalog images to 1688 sellers, drawings and domestic freight.",
   providers: [
     { name: "Scrape.do", url: "https://scrape.do" },
     { name: "Nexscope", url: "https://www.nexscope.ai" },
     JUSTONE_PROVIDER,
   ],
   billing:
-    "Scrape.do and Nexscope credits when reported. Just One and other unpriced requests have unknown cost. No automatic paid fallback.",
+    "Link resolution, public storefront reads and cost calculations are free. Scrape.do and Nexscope credits when reported. Just One and other unpriced requests have unknown cost. No automatic paid fallback.",
   env: ["SCRAPE_DO_API_KEY", "SCRAPEDO_API_TOKEN", "NEXSCOPE_API_KEY", "JUSTONE_API_KEY", "JUSTONE_BASE_URL"],
-  needsOneProvider: true,
   optionalKeys: [
     { names: ["SCRAPE_DO_API_KEY", "SCRAPEDO_API_TOKEN"], whenAbsent: "Amazon search, products and discovery need Scrape.do." },
     { names: ["NEXSCOPE_API_KEY"], whenAbsent: "Amazon history, reviews and Nexscope marketplace routes require Nexscope." },
     { names: ["JUSTONE_API_KEY"], whenAbsent: "Just One marketplace searches, reviews and supplier lookups need JUSTONE_API_KEY." },
   ],
-  credential: "Use a key for the requested provider. Scrape.do for Amazon listings, Nexscope for Amazon history/reviews or explicit 1688 and AliExpress routes, Just One for other marketplaces.",
+  credential: "No key for link resolution, public Shopify products or cost calculations. Scrape.do for Amazon listings, Nexscope for Amazon history/reviews or explicit 1688 and AliExpress routes, Just One for other marketplaces.",
   actions: [
     commerceSearchAction,
     commerceProductAction,
@@ -1427,6 +1430,12 @@ export const commerceSource: SourcePlugin = defineSource({
     marketReviewsAction,
     imageSearchAction,
     supplierAction,
+    resolveAction,
+    storefrontAction,
+    prepareImageAction,
+    galleryAction,
+    shippingAction,
+    landedCostAction,
   ],
 });
 

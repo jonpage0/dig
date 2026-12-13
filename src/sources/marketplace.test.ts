@@ -352,7 +352,8 @@ test("independent providers have accurate no-key, partial and complete setup sta
   await Effect.runPromise(Effect.gen(function* () {
     const setup = yield* SetupService;
     const none = yield* setup.snapshot();
-    assert.ok(none.sources.every(s => s.readiness === "needs_setup"));
+    assert.equal(none.sources.find(s => s.id === "china-social")?.readiness, "needs_setup");
+    assert.equal(none.sources.find(s => s.id === "commerce")?.readiness, "partial");
     yield* setup.saveKeys({ JUSTONE_API_KEY: "sample-justone" });
     const just = yield* setup.snapshot();
     assert.ok(just.sources.every(s => s.readiness === "partial"));
@@ -361,4 +362,205 @@ test("independent providers have accurate no-key, partial and complete setup sta
     yield* setup.saveKeys({ SCRAPEDO_API_TOKEN: "sample-scrapedo", NEXSCOPE_API_KEY: "sample-nexscope", TIKHUB_API_KEY: "sample-tikhub" });
     assert.ok((yield* setup.snapshot()).sources.every(s => s.readiness === "ready"));
   }).pipe(Effect.provide(layer)));
+});
+
+test("a store share keeps only shop evidence and never follows the invitation or pays a second provider", async () => {
+  const args = { url: "https://a.aliexpress.com/_testLink?ref=sensitive" };
+  const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
+  const result = await run("commerce_resolve", args, [
+    redirect("https://m.aliexpress.com/store/v3/home.html?shopId=765&sellerId=456&invitationCode=secret"),
+  ]);
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].url.search, "");
+  assert.equal(result.details.kind, "store");
+  assert.equal(result.details.id, "765");
+  assert.equal(result.details.sellerId, "456");
+  assert.equal(result.details.url, "https://www.aliexpress.com/store/765");
+  assert.doesNotMatch(JSON.stringify([result.details, result.retained]), /invitation|secret|sensitive/);
+  assert.deepEqual(result.details.cost, []);
+  for (const location of ["https://unrelated.example/item/123.html", "https://www.amazon.com/dp/B012345678", "http://127.0.0.1"]) {
+    const refused = await run("commerce_resolve", args, [redirect(location)]);
+    assert.equal(refused.requests.length, 1);
+    assert.equal(refused.result.status, "failed");
+  }
+  const hit = await run("commerce_resolve", args, [redirect("https://www.aliexpress.us/item/345.html?sku_id=888&tag=p")]);
+  assert.equal(hit.details.kind, "product");
+  assert.equal(hit.details.variantId, "888");
+  assert.equal(hit.details.url, "https://www.aliexpress.us/item/345.html");
+});
+
+test("public product references preserve market and selected option locally across sellers", async () => {
+  for (const [url, market, id, variant] of [
+    ["https://www.amazon.com/part/dp/b012345678/ref=x", "amazon", "B012345678"],
+    ["https://m.ebay.co.uk/itm/part/123456789012?var=222222222222", "ebay", "123456789012", "222222222222"],
+    ["https://www.alibaba.com/product-detail/Part-A_1601234567890.html?spm=xx", "alibaba", "1601234567890"],
+    ["https://detail.1688.com/offer/456.html", "1688", "456"],
+    ["https://item.taobao.com/item.htm?id=456&skuId=9898", "taobao", "456", "9898"],
+  ]) {
+    const r = await run("commerce_resolve", { url });
+    assert.deepEqual([r.details.kind, r.details.marketplace, r.details.id, r.details.variantId], ["product", market, id, variant]);
+    assert.equal(r.requests.length, 0);
+  }
+  for (const url of ["https://www.amazon.com/dp/B012345678extra", "https://www.ebay.com/itm/123456789012?var=1&var=2",
+    "https://a.aliexpress.com.invalid/_abc", "https://user:pass@a.co/d/abc123", "https://m.aliexpress.com/store/v3/home.html?shopId=1&shopId=2"]) {
+    const r = await run("commerce_resolve", { url });
+    assert.equal(r.result.status, "failed");
+    assert.equal(r.requests.length, 0);
+  }
+});
+
+test("Shopify matches the selected public variant, keeps raw amounts and never defaults to the cheaper one", async () => {
+  const product = { id: 111, handle: "part", title: "Part", variants: [
+    { id: 11, title: "Bare", price: 105, sku: "B" }, { id: key, title: "Full", price: 5170, sku: "F",
+      available: false, featured_image: { product_id: 111, src: "//cdn.shopify.com/s/files/1/22/files/kit.jpg" } },
+  ] };
+  const page = "https://shop.example/en-us/collections/tools/products/part";
+  const r = await run("commerce_storefront", { url: page + "?variant=" + key + "&utm=test" }, [product]);
+  assert.equal(r.requests[0].url.href, "https://shop.example/en-us/products/part.js");
+  const variants = r.details.variants as Args[];
+  assert.equal(variants.length, 1);
+  assert.deepEqual([variants[0].id, variants[0].sku, variants[0].priceRaw, variants[0].available],
+    [key, "F", "5170", false]);
+  assert.equal(r.details.currency, undefined);
+  const missing = await run("commerce_storefront", { url: page + "?variant=88" }, [product]);
+  assert.equal(missing.result.status, "partial");
+  assert.equal(missing.details.variants, undefined);
+  assert.equal((await run("commerce_storefront", {url: page}, [{ ...product, handle: "other" }])).result.status, "failed");
+  for (const url of [page + "?variant=11&variant=12", "https://localhost/products/part",
+    "https://example.org/cart.js", "https://example.org/products/part/checkout", "http://shop.example/products/part"]) {
+    const ref = await run("commerce_storefront", { url });
+    assert.equal(ref.requests.length, 0);
+    assert.equal(ref.result.status, "failed");
+  }
+});
+
+test("a public photo conversion is one explicit POST and only a separate request can search", async () => {
+  const ref = "/search/imgextra4/100000000000124.jpg";
+  for (const image_url of ["https://m.media-amazon.com/images/I/51ABC-xyz._AC_.jpg",
+    "https://i.ebayimg.com/images/g/abc~ef/s-l1600.webp", "https://cdn.shopify.com/s/files/1/222/333/files/kit.png?v=123"]) {
+    const r = await run("commerce_prepare_image", { image_url }, [ok({ image_url: ref })]);
+    assert.equal(r.requests.length, 1);
+    assert.equal(r.requests[0].method, "POST");
+    assert.deepEqual(r.requests[0].body, { url: image_url, searchApiEndpoint: "standard" });
+    assert.equal(r.details.imageReference, ref);
+    assert.equal(r.details.cost, null);
+  }
+  const search = await run("commerce_image_search", { image_url: ref }, [ok({items: []})]);
+  assert.equal(search.requests[0].url.searchParams.get("imgUrl"), ref);
+  assert.equal((await run("commerce_image_search", { image_url: ref, provider: "nexscope" })).requests.length, 0);
+  for (const image_url of ["https://m.media-amazon.com/images/I/test.jpg?signature=xx",
+    "https://cdn.shopify.com/private/something.png", "https://i.ebayimg.com.evil.test/images/g/t/s-l50.jpg",
+    "/search/imgextra5/../uploads/x.jpg", "data:image/jpeg;base64,test", "file:///photo.jpg"]) {
+    assert.equal((await run("commerce_prepare_image", { image_url })).requests.length, 0);
+  }
+  const bad = await run("commerce_prepare_image", { image_url: "https://i.ebayimg.com/images/g/abc/s-l500.jpg" },
+    [ok({ image_url: "https://custom.example/x.jpg" })]);
+  assert.equal(bad.result.status, "failed");
+  assert.equal(bad.requests.length, 1);
+});
+
+test("option photo joins use both IDs, retain packed weight and suppress missing dimensions", async () => {
+  const buyerPhoto = "https://cbu01.alicdn.com/color.jpg";
+  const page = { item_id: 600, title: "Kit", main_imgs: [image], created_at: 1600000000000,
+    sku_props: [{pid: "0", values:[{vid: "0", imageUrl: image}, {vid:"2",imageUrl: buyerPhoto}]},
+      {pid: "1", values:[{vid:"2", imageUrl:image}]}],
+    skus: [
+      { skuid:"6", props_ids:"0:2", sale_price:"399", package_info:{weight:2.35,length:0,height:0,width:0} },
+      { skuid:"7", props_ids:"0:2;1:2", sale_price:"500" },
+      { skuid:"8", props_ids:"1:2", sale_price:"200" },
+      { skuid:"9", props_ids:"0:2", imageUrl:image, sale_price:"0" },
+    ] };
+  const r = await run(product, { marketplace:"1688", item_id:"600" }, [ok(page)]);
+  const v = r.details.variants as Args[];
+  assert.equal(r.details.listingCreatedAtMs, page.created_at);
+  assert.equal(v[0].image, buyerPhoto);
+  assert.deepEqual(v[0].package,{weight:2.35});
+  assert.equal(v[1].image,undefined);
+  assert.equal(v[2].image,image);
+  assert.equal(v[3].image,image);
+  assert.equal(v[3].price,"0");
+  const wrongMarket = await run(product, {marketplace:"1688", item_id:"600"},
+    [ok({...page, product_url:"https://item.taobao.com/item.htm?id=600"})]);
+  assert.equal(wrongMarket.result.status, "failed");
+});
+
+test("automatic and rating-only text are marked but follow-ups remain readable", async () => {
+  const r = await run(reviews, {marketplace:"taobao",item_id:"900"}, [ok({comments:[
+    {content:"该用户未及时主动评价，系统默认好评",append:{content:"3 months later it cracked"}},
+    {content:"该用户觉得商品非常赞，给出了五星好评"},
+    {content:"系统默认好评并不可信，这是我自己买的"},
+  ]})]);
+  const list = r.details.reviews as Args[];
+  assert.deepEqual(list.map(v=>v.template), ["automatic","rating-only",undefined]);
+  assert.deepEqual(list[0].followUps,["3 months later it cracked"]);
+});
+
+test("1688 drawings require an echoed product identity, retain gallery positions and perform no image fetch", async () => {
+  const sample = { item_id:"221", detail_imgs:[image,"https://other.example/image.png",image], detail_html:"ignore" };
+  const r = await run("commerce_1688_gallery",{item_id:"221"},[ok(sample)]);
+  assert.equal(r.result.status,"partial");
+  assert.equal(r.requests.length,1);
+  assert.deepEqual(r.details.images,[{position:1,url:image},{position:3,url:image}]);
+  assert.equal((await run("commerce_1688_gallery",{item_id:"222"},[ok(sample)])).result.status,"failed");
+});
+
+test("domestic freight never presents a default, mismatched or missing rate as a quote for the province", async () => {
+  const params = { item_id:"984", province:"广东", quantity:2, total_weight_kg:4.5 };
+  const sample = { shipping_to:"广东省", total_quantity:2, total_weight:4.5, total_fee:0, unit:"kg" };
+  const action = "commerce_1688_shipping";
+  const r = await run(action,params,[ok(sample)]);
+  assert.equal(r.requests[0].url.searchParams.get("totalWeight"),"4.5");
+  assert.equal(r.requests[0].url.searchParams.get("totalQuantity"),"2");
+  assert.equal(r.details.totalFee,"0");
+  assert.equal(r.details.currency,undefined);
+  assert.equal(r.details.scope,"China domestic");
+  for (const patch of [{shipping_to:"default"}, {shipping_to:"北京"}, {total_weight:1}, {total_quantity:1}, {total_fee:null}]) {
+    const response = await run(action,params,[ok({...sample,...patch})]);
+    assert.equal(response.result.status,"partial");
+    assert.equal(response.details.totalFee,undefined);
+  }
+});
+
+test("order calculations keep the minimum, convert once and never fill absent costs with zero", async () => {
+  const calc = "commerce_landed_cost";
+  const args = { pack_price:"CNY 10.00", units_per_pack:3, minimum_packs:2, requested_units:1,
+    domestic_shipping:"CNY 1.00", benchmark_usd:"10.00", basis:"estimate", fx:{cny_per_usd:"7.0000",as_of:"2026-01-15"} };
+  const r = await run(calc,args);
+  assert.equal(r.requests.length,0);
+  assert.equal(r.result.status,"partial");
+  assert.deepEqual([r.details.packs,r.details.extraUnits,r.details.subtotalUsd,r.details.benchmarkMinusSubtotalUsd],
+    [2,5,"3.00","7.00"]);
+  assert.deepEqual(r.details.missing,["international_shipping","duty","tax","fees"]);
+  assert.equal(r.details.totalUsd,undefined);
+  const full = await run(calc,{...args,requested_units:7,international_shipping:"USD 7.01",duty:"USD 0",tax:"USD 0.25",fees:"CNY 0.50"});
+  assert.equal(full.result.status,"success");
+  assert.equal(full.details.packs,3);
+  assert.equal(full.details.totalUsd,"11.76");
+  assert.equal(full.details.benchmarkMinusSubtotalUsd,"-1.76");
+  const us = {pack_price:"USD 1.05",units_per_pack:1,minimum_packs:1,requested_units:3,basis:"quote"};
+  assert.equal((await run(calc,us)).details.subtotalUsd,"3.15");
+  const {fx,...noFx} = args;
+  assert.equal((await run(calc,noFx)).result.status,"failed");
+  for(const invalid of [{...fx,cny_per_usd:"0.0"},{...fx,as_of:"2026-02-31"}]) {
+    assert.equal((await run(calc,{...args,fx:invalid})).result.status,"failed");
+  }
+  assert.equal((await run(calc,{...us,pack_price:"CNY 0.01",requested_units:1,fx:{...fx,cny_per_usd:"2"}})).details.subtotalUsd,"0.01");
+});
+
+test("a product URL's SKU controls the variant and an ambiguous choice never becomes a default quote", async () => {
+  const url = "https://item.taobao.com/item.htm?id=123&skuId=789";
+  const page = { item_id:123, title:"Widget", price_info:{price:1}, skus:[
+    {skuid:"123",sale_price:1}, {skuid:"789",sale_price:35,stock:0},
+  ] };
+  const r = await run(product, {url}, [ok(page)]);
+  assert.equal(r.details.selectedPrice, "35");
+  assert.equal(r.details.selectedStock, "0");
+  assert.equal((r.details.variants as Args[]).length, 1);
+  for (const args of [{url,sku_id:"124"}, {url:url+"&sku_id=123"}, {url,variant_limit:3}]) {
+    assert.equal((await run(product, args)).requests.length, 0);
+  }
+  const duplicate = await run(product, {url}, [ok({...page,skus:[...page.skus,{skuid:"789",sale_price:9}]})]);
+  assert.equal(duplicate.result.status, "partial");
+  assert.equal(duplicate.details.selectedPrice, undefined);
+  assert.equal(duplicate.details.variants, undefined);
 });

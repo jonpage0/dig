@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { defineAction, failed, outcome, type ActionContext } from "../../core/plugin.ts";
+import { prepareCatalogImage } from "../shared/justone.ts";
 import { asArray, asRecord } from "./helpers.ts";
 import { marketBilling, marketFailure, marketRequest, recoverMarket, type MarketRequest } from "./market-client.ts";
 import { flag, idOf, listing, MARKETS, obj, present, rows, supplierCard, value, type Market, type Provider, type Row } from "./market-items.ts";
@@ -25,7 +26,7 @@ const searchSchema = Schema.Struct({
 
 const imageSchema = Schema.Struct({
   image_url: Schema.String.check(Schema.isMaxLength(1000)).annotate({
-    description: "Public HTTPS product image on an Alibaba marketplace CDN. No private URLs, query strings or uploads.",
+    description: "Public Alibaba CDN image or an unchanged Just One imageReference from commerce_prepare_image. Never use private links or files.",
   }),
   provider, page, limit,
   query: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50))),
@@ -106,25 +107,62 @@ export function searchPlan(a: Search): Plan {
   }};
 }
 
+function publicCatalogPhoto(input: string) {
+  // Fixed public item-image paths. No custom hosts, account images, signed
+  // URLs, data URIs, local files or arbitrary CDN paths.
+  if (!/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9_./!~+-]+(?:\?v=\d+)?$/.test(input) || input.includes("/.")) return;
+  const u = new URL(input);
+  const path = u.pathname;
+  if (!/\.(?:jpe?g|png|webp)$/i.test(path)) return;
+  if (u.hostname === "cdn.shopify.com" && /^\/s\/files\/(?:\d+\/){2,6}(?:files|products)\/[^/]+$/.test(path)) return u.href;
+  if (u.search) return;
+  if (u.hostname === "m.media-amazon.com" && /^\/images\/I\/[^/]+$/.test(path)) return u.href;
+  if (u.hostname === "i.ebayimg.com" && /^\/images\/g\/[^/]+\/s-l\d+\.[a-z]+$/i.test(path)) return u.href;
+}
+
+function imageReference(input: string) {
+  if (/^\/search\/imgextra\d*\/[\w-]{1,160}\.(?:png|jpe?g)$/i.test(input)) return input;
+  try {
+    const u = new URL(input);
+    if (u.protocol === "https:" && !u.port && !u.username && !u.password && !u.search && !u.hash &&
+      /\.(?:alicdn\.com|aliexpress-media\.com)$/i.test(u.hostname) && /\.(?:png|jpe?g)$/i.test(u.pathname)) return input;
+  } catch { /* Unsupported reference. */ }
+}
+
+export const prepareImageAction = defineAction({
+  name: "commerce_prepare_image",
+  description: "Send one public Amazon, eBay or Shopify catalog photo URL to Just One for a standard 1688 image reference. Paid separately. Does not search.",
+  schema: Schema.Struct({ image_url: Schema.String.check(Schema.isMaxLength(1000)) }),
+  execute: ({ image_url }, ctx) => Effect.gen(function* () {
+    const photo = publicCatalogPhoto(image_url);
+    if (!photo) return failed("Use a public item photo on m.media-amazon.com, i.ebayimg.com or cdn.shopify.com. No private links, signed URLs or uploads.");
+    const res = yield* prepareCatalogImage(photo, ctx);
+    if (!res.ok) return marketFailure(res);
+    const ref = obj(res.payload.data).image_url;
+    if (typeof ref !== "string" || ref.length > 1000 || !imageReference(ref)) {
+      return failed("No supported image reference returned. No search was made.");
+    }
+    return outcome("success", "Just One · catalog image prepared. Pass imageReference unchanged as image_url to commerce_image_search. A search is a separate paid call.",
+      { provider: "justone", imageReference: ref });
+  }),
+});
+
 function imagePlan(a: Image): Plan {
   if (priceOrder(a)) return "min_price must not exceed max_price.";
   if (a.query !== undefined && !a.query.trim()) return "Provide a nonblank refinement or omit query.";
-  let u: URL;
-  try { u = new URL(a.image_url); } catch { return "Invalid image URL."; }
-  if (u.protocol !== "https:" || u.port || u.username || u.password || u.search || u.hash ||
-    !/\.(?:alicdn\.com|aliexpress-media\.com)$/i.test(u.hostname) || !/\.(?:png|jpe?g)$/i.test(u.pathname)) {
-    return "Use a public HTTPS product image ending .jpg, .jpeg or .png on an alicdn.com or aliexpress-media.com subdomain without query parameters.";
-  }
+  const ref = imageReference(a.image_url);
+  if (!ref) return "Use a public HTTPS Alibaba CDN JPEG/PNG without parameters or the reference from commerce_prepare_image.";
+  if (ref.startsWith("/") && a.provider === "nexscope") return "A Just One reference only works on its standard image search.";
   const common = { page: a.page ?? 1, pageSize: a.limit ?? 8, priceStart: a.min_price, priceEnd: a.max_price };
   if (a.provider === "nexscope") {
     if (a.strict !== undefined) return "strict image matching is available through Just One only.";
     return { provider: "nexscope", path: "/alibaba1688/imageSearch", params: {
-      ...common, imageUrl: u.href, keyword: a.query?.trim(), filter: a.factory_only ? "certifiedFactory" : undefined,
+      ...common, imageUrl: ref, keyword: a.query?.trim(), filter: a.factory_only ? "certifiedFactory" : undefined,
       priceStart: a.min_price?.toString(), priceEnd: a.max_price?.toString(),
     }};
   }
   return { provider: "justone", path: "/api/1688/search-item-by-image/v1", params: {
-    ...common, imgUrl: u.href, keywords: a.query?.trim(), isFactory: a.factory_only ? true : undefined, strictMode: a.strict,
+    ...common, imgUrl: ref, keywords: a.query?.trim(), isFactory: a.factory_only ? true : undefined, strictMode: a.strict,
   }};
 }
 
@@ -239,7 +277,7 @@ export const marketSearchAction = defineAction({
 
 export const imageSearchAction = defineAction({
   name: "commerce_image_search",
-  description: "Find similar 1688 offers by public Alibaba CDN product image via Just One or Nexscope, with optional keyword and supplier filters.",
+  description: "Find similar 1688 offers by Alibaba CDN photo or a Just One image reference. Optional keyword and factory filters.",
   schema: imageSchema, billing: marketBilling,
   execute: (a, ctx) => Effect.gen(function* () {
     const plan = imagePlan(a);

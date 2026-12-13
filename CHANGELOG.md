@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.5.0 — 2026-12-13
+
+- Added the sourcing skill for tracing a listing to possible suppliers, checking Chinese owner reports and comparing the cost and difficulty of buying a specific variant. It uses the existing research sources and report format.
+- Commerce resolves marketplace and store links, reads public Shopify product variants and calculates order totals with minimum quantities, dated exchange rates and explicit missing charges. These actions need no key.
+- Added public catalog photo conversion for 1688 searches, supplier gallery links and domestic shipping estimates through Just One. Each is a separate request.
+- Marketplace details match selected option photos by ID and retain reported package measurements. Review samples flag common automatic and rating-only text while preserving buyer follow-ups.
+
 ## 2.4.0 — 2026-12-13
 
 - Added keyword and listing research for AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Commerce also supports buyer review samples, 1688 image matching and factory discovery, and seller profiles and catalogs. Amazon actions retain their existing arguments.

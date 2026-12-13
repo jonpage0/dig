@@ -45,7 +45,7 @@ const CACHE = { ttlMs: 60_000, cacheScope: "private" } as const;
 export interface Method {
   readonly name: string;
   readonly description: string;
-  /** The catalog source id it belongs to; null for `dig`, `library`, and `setup`. */
+  /** The catalog source id it belongs to; null for the core methods, including `sourcing`. */
   readonly source: string | null;
   /** The instructions: SKILL.md body after its YAML front matter. */
   readonly instructions: string;
@@ -135,7 +135,7 @@ let cachedMethods: Promise<Methods> | undefined;
 /** The methods the service serves, loaded once per process. */
 export const methods = (): Promise<Methods> => (cachedMethods ??= loadMethods());
 
-/** The methods listed to a client: `dig`, `library`, `setup`, and those of enabled sources, in folder order. */
+/** The methods listed to a client: `dig`, `library`, `setup`, `sourcing`, and those of enabled sources, in folder order. */
 export function listedMethods(all: Methods, enabled: readonly string[]): Method[] {
   const knownEnabled = enabled.filter((id) => ALL_SOURCE_IDS.includes(id));
   const names = new Set(allMethodsFor(knownEnabled));
@@ -264,7 +264,7 @@ const MethodToolInputSchema = toMcpSchema(
 );
 
 const METHOD_DESCRIPTION =
-  "Read a Dig method: the instructions for researching one source (or for running a dig, reusing the library, or setting Dig up), which say what to search, how to weigh it and how to save the report. source_info names each source's methods. method({ name }) returns a method's instructions; method({ name, file }) returns one of its supporting files, by the path the instructions give.";
+  "Read a Dig method: the instructions for researching one source (or for running a dig, sourcing a product, reusing the library, or setting Dig up), which say what to search, how to weigh it and how to save the report. source_info names each source's methods. method({ name }) returns a method's instructions; method({ name, file }) returns one of its supporting files, by the path the instructions give.";
 
 /**
  * Registers the MCP Skills extension, one prompt per enabled non-helper method, and the
