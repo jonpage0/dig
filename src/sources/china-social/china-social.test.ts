@@ -148,6 +148,35 @@ describe("china-social source plugin", () => {
     assert.match(res.text, /WeChat Article/);
   });
 
+  test("Douyin returns real videos without promoting sound tracks and related search cards", async () => {
+    const env = makeTestEnv(() => jsonResponse({ code: 200, data: { business_data: [
+      { data: { aweme_info: { aweme_id: "7450000000000000001", desc: "Demo", author: { nickname: "Maker", uid: "555" },
+        music: { id: "7450000000000000002", title: "Soundtrack" } } } },
+      { data: { id: "7450000000000000003", title: "Related query" } },
+    ] } }));
+    const result = await env.run(chinaSocialSearchAction, { query: "part", platforms: ["douyin"] });
+    assert.match(result.text, /Normalized results: 1\b/);
+    assert.match(result.text, /www.douyin.com\/video\/7450000000000000001/);
+    assert.match(result.text, /"authorId":"555"/);
+    assert.doesNotMatch(result.text, /Soundtrack|Related query/);
+  });
+
+  test("Just One uses original post rows and reveals a shared author behind two names", async () => {
+    const env = makeTestEnv(() => jsonResponse({ code: 0, data: { totalNumber: 2, list: [
+      { url: "https://www.iesdouyin.com/share/video/111", author: { nickname: "Maker", id: "92345" },
+        createTime: 1750000000000, content: "First demo", video: { id: "88", name: "Embedded" } },
+      { url: "https://www.iesdouyin.com/share/video/222", author: { nickname: "New Name", id: "92345" },
+        createTime: 1750000100000, content: "Second demo" },
+    ] } }));
+    const result = await env.run(chinaSocialSearchAction, { query: "part", platforms: ["douyin"], provider: "justone",
+      justone_start: "2026-10-01 00:00:00", justone_end: "2026-10-10 00:00:00" });
+    assert.match(result.text, /Normalized results: 2\b/);
+    assert.match(result.text, /Reported result count: 2\b/);
+    assert.match(result.text, /Published: 2025-/);
+    assert.equal(result.text.match(/"authorId":"92345"/g)?.length, 2);
+    assert.doesNotMatch(result.text, /Embedded|ID: 92345/);
+  });
+
   test("returns partial status when one platform fails and another succeeds", async () => {
     const env = makeTestEnv((req) => {
       if (req.url.pathname === "/api/v1/bilibili/web/fetch_general_search") {

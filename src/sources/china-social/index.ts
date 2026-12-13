@@ -416,15 +416,21 @@ function normalizeBilibiliItems(payload: Record<string, unknown>, limit: number)
 function normalizeDouyinItems(payload: Record<string, unknown>, limit: number): SearchItem[] {
   const records = collectRecords(payload.data ?? payload);
   const items = records.flatMap((record): SearchItem[] => {
-    const aweme = asRecord(record.aweme_info) || asRecord(record.awemeInfo) || record;
+    const wrapped = asRecord(record.aweme_info) ?? asRecord(record.awemeInfo);
+    const aweme = wrapped ?? record;
     const author = asRecord(aweme.author);
     const statistics = asRecord(aweme.statistics);
-    const awemeId = firstString(aweme.aweme_id, aweme.awemeId, record.aweme_id, record.id);
+    // Music, related searches and user cards also have an id and a title.
+    // A generic nested id is not a video identifier.
+    const awemeId = firstString(aweme.aweme_id, aweme.awemeId, wrapped?.id);
+    const authorId = opaqueString(author?.uid);
     const title = firstString(aweme.desc, aweme.title, aweme.text);
     if (!awemeId || !title) return [];
     return [
       {
         platform: "douyin",
+        id: awemeId,
+        ...(authorId ? { handles: { authorId } } : {}),
         title,
         author: firstString(author?.nickname, author?.unique_id, author?.short_id),
         summary: truncateText(firstString(aweme.desc, aweme.preview_title, aweme.text), 220),
@@ -597,6 +603,7 @@ function extractRawCount(payload: Record<string, unknown>): number | null {
   return firstNumber(
     payload.total,
     payload.total_number,
+    data?.totalNumber,
     data?.total,
     data?.count,
     data?.item_count,
@@ -641,8 +648,15 @@ function normalizeCommonItems(
   payload: Record<string, unknown>,
   platform: ChinaSocialPlatform,
   limit: number,
+  justOne = false,
 ): SearchItem[] {
-  const records = collectRecords(payload.data ?? payload);
+  // Just One nests the author and media in each result. Traversing these as
+  // siblings creates apparent posts that were never in the search results.
+  const data = asRecord(payload.data);
+  const entries = data?.list ?? data?.items ?? payload.data;
+  const records = justOne
+    ? asArray(entries).map(asRecord).filter((row): row is Record<string, unknown> => row !== null)
+    : collectRecords(payload.data ?? payload);
   const items = records.flatMap((record): SearchItem[] => {
     const author = asRecord(record.author ?? record.user ?? record.owner ?? record.account);
     const jump = asRecord(record.jumpInfo);
@@ -676,6 +690,7 @@ function normalizeCommonItems(
         id,
         handles: Object.fromEntries(
           Object.entries({
+            ...(justOne ? { authorId: opaqueString(author?.id, author?.uid) } : {}),
             userName: opaqueString(jump?.userName),
             exportId: opaqueString(record.exportId),
             feedNonceId: opaqueString(asRecord(jump?.extInfo)?.feedNonceId),
@@ -696,7 +711,7 @@ function normalizeCommonItems(
           220,
         ),
         url,
-        publishedAt: toIsoDate(record.published_at ?? record.publish_time ?? record.created_at ?? record.create_time),
+        publishedAt: toIsoDate(record.published_at ?? record.publish_time ?? record.created_at ?? record.create_time ?? record.createTime),
         views: firstNumber(statistics?.views, statistics?.view_count, record.views, record.view_count),
         likes: firstNumber(statistics?.likes, statistics?.like_count, record.likes, record.like_count),
         comments: firstNumber(statistics?.comments, statistics?.comment_count, record.comments, record.comment_count),
@@ -806,7 +821,7 @@ function platformResult(args: {
   const data = asRecord(args.response.payload.data);
   let returned =
     args.provider === "justone"
-      ? normalizeCommonItems(args.response.payload, args.search.platform, Number.POSITIVE_INFINITY)
+      ? normalizeCommonItems(args.response.payload, args.search.platform, Number.POSITIVE_INFINITY, true)
       : normalizePlatformItems(args.response.payload, args.search.platform, Number.POSITIVE_INFINITY);
   if (
     args.provider === "tikhub" &&
