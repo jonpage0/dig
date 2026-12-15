@@ -5,6 +5,8 @@ description: Research Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Fi
 
 # Commerce research
 
+If you are the initiating conversation and the user requests a deep or comprehensive product investigation, first read `method({name:"commerce-deep-dive"})`. As the parent, use parallel research subagents and a separate verifier subagent when allowed. The steps below apply only to the Commerce portion. A worker stays on this source and returns cross-market leads to the parent.
+
 Use the `commerce` source for marketplace research and supplier discovery. Stay read-only. Never create carts or orders, contact sellers, log in or transmit private images.
 
 Run this method inline in the thread that needs it, or as an ordinary source worker that the parent thread started with this method for this one question. Either way, run it yourself: do not start another agent or run a second source. Do not edit code or purchase anything.

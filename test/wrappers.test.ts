@@ -65,7 +65,15 @@ test("every method has its ChatGPT and Antigravity copies and generated host fil
     String(generated.get("plugins/antigravity/skills/hackernews/SKILL.md")),
     /^---\n[\s\S]*\ndisable-model-invocation: true\n---\n/,
   );
-  for (const implicit of ["dig", "library", "setup", "sourcing", "video-analyze", "evidence-rank"]) {
+  for (const implicit of [
+    "dig", "library", "setup", "sourcing", "deep-research", "commerce-deep-dive", "x-deep-dive",
+    "video-analyze", "evidence-rank",
+  ]) {
+    assert.doesNotMatch(
+      String(generated.get(`plugins/chatgpt/skills/${implicit}/agents/openai.yaml`)),
+      /allow_implicit_invocation: false/,
+      implicit,
+    );
     assert.doesNotMatch(
       String(generated.get(`plugins/antigravity/skills/${implicit}/SKILL.md`)),
       /disable-model-invocation/,

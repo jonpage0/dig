@@ -189,6 +189,35 @@ describe("dataforseo source plugin", () => {
     assert.equal(env.progressEvents[2].progress, 3);
   });
 
+  test("Google image matches expose late destination pages before a truncated task preview", async () => {
+    const images = Array.from({ length: 60 }, (_, i) => ({
+      type: "images_element",
+      image_url: `https://preview.example/${i}`,
+      url: i === 0 ? null : `https://shop.example/item/${i + 1}`,
+    }));
+    const env = makeTestEnv(() =>
+      Response.json(envelope([{
+        id: "abc", status_code: 20000, result_count: 1,
+        result: [{ items: [
+          { type: "organic", url: "https://organic.example/", description: "z".repeat(61_000) },
+          { type: "images", items: images },
+          { type: "images", items: [null, { url: "https://second.example/page" }] },
+        ] }],
+      }], 0.0012)),
+    );
+    const result = await env.run(dataforseoRequestAction, {
+      path: "/v3/serp/google/search_by_image/task_get/advanced/abc", method: "GET",
+    });
+    assert.equal(env.requests.length, 1);
+    assert.equal(result.status, "success");
+    assert.equal(result.details?.truncated, true);
+    assert.deepEqual(result.details?.cost, [{ amount: 0.0012, unit: "USD" }]);
+    const index = result.text.split("Tasks (")[0]!;
+    assert.ok(index.includes("60. https://shop.example/item/60"));
+    assert.ok(index.includes("2. https://second.example/page"));
+    assert.doesNotMatch(index, /preview\.example|organic\.example/);
+  });
+
   test("sandbox call goes to sandbox host and records zero/free cost even when envelope reports cost or transport fails", async () => {
     const envOk = makeTestEnv(() =>
       Response.json(

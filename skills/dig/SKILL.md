@@ -1,11 +1,23 @@
 ---
 name: dig
-description: Answer a research question with Dig's sources, running one source method yourself or starting ordinary source workers, then reading every full report and checking the retained evidence before you answer. Uses Dig's dig server.
+description: Research a question with Dig and retain the evidence. Route deep, comprehensive or exhaustive requests to the relevant investigation workflow. For routine questions choose the source methods that can answer them.
 ---
 
 # Dig
 
 You are the thread that owns the question, and you are its consumer. You choose the sources, run them or start ordinary source workers, read what they saved, check it against the retained provider responses, and answer. Dig has no orchestrator or composer agent; never create one or hand this reading to one.
+
+## Choose the depth from the user's request
+
+For a deep dive, comprehensive or exhaustive investigation, or a request to go beyond a stalled search, **use parallel subagents for independent lines of research and a separate verifier subagent** when allowed. Read the matching workflow before selecting sources.
+
+- Products, suppliers, seller reputation or buying routes → `method({name:"commerce-deep-dive"})`.
+- A claim or changing conversation on X → `method({name:"x-deep-dive"})`.
+- Any other deep research, including a request to challenge a shortlist → `method({name:"deep-research"})`.
+
+Use the original intent and follow-up corrections. An explicit workflow invocation selects that workflow. A title containing “deep”, a single URL or a request for a comprehensive list from one supplied document is insufficient. Keep quick lookups, routine comparisons and saved-only requests within their stated scope. Respect solo, source and budget limits. Depth alone never opts into a paid deep-research service.
+
+These workflows are instructions for the initiating conversation. Read each relevant method once, keep one dig for the question and put only source methods in `planned` and reports. A source worker follows its assignment without delegating.
 
 ## Find what is available
 
@@ -13,7 +25,7 @@ Use only this `dig` MCP server's tools. Another installed Dig edition's server, 
 
 `source_info` (optionally with `source`) lists each source: its id and label, whether it is `enabled`, its tool's actions, its credential and prerequisite readiness, and its methods. Each method has a `name` (such as `hackernews`, `x-judge` or `youtube-summarizer`), its tools, whether it is a `helper`, and `workerDefault` model guidance. Read a method's instructions with `method({ name })` and one of its supporting files with `method({ name, file })`. The response also gives the `library` and `configPath`.
 
-A provider call is a call to the source's tool, named by the source's id with `-` as `_` (`x`, `papers`, `tikhub_reddit`), with the `dig` handle, an `action` naming one of the tool's actions and that action's arguments in `args`: `x` with `action: "x_post"` and `args: { posts: […] }`. Each action keeps the name the methods and receipts use (`x_post`, `xsearch`, `papers_openalex_search`). Arguments that do not fit the action are refused with its schema; correct them and call again. A slow action (Grok's `xsearch`, the Gemini and Glimpse video analyses and YouTube's own search and analysis status, Exa deep research, the Papers bridge, a DeepWiki question, a DataForSEO request) may answer with a job handle instead of the result: follow it with `job({ id })` and do not call the action again. An identical paid call within ten minutes returns the earlier result instead of paying again; only `fresh: true` sends a new paid request.
+Call the source's tool (source id with hyphens changed to underscores) with `dig`, `action` and `args`. For example, use the `x` tool with `action: "x_post"` and `args: { posts: […] }`. Correct invalid input against the returned action schema. If an action returns a Dig job handle, follow `job({ id })` without resubmitting. Identical paid requests within ten minutes reuse the previous result. A deliberate top-level `fresh: true` can charge again.
 
 Catalog entries with `kind: "tool"` are shared analysis utilities, not sources to research or corroborating evidence. `source_info` for `video` names the shared `video` tool, whose one action is `video_analyze`, and its helper method `video-analyze`; read that helper with `method({ name: "video-analyze" })` before using it. The initiating thread can call Glimpse directly under a dig, without starting a worker or saving a report. Appropriate source methods also allow it for focused visual inspection of their media. Keep visual observations separate from speech claims and model inference. Do not add `video` to planned methods or save a source report under it.
 
@@ -21,7 +33,7 @@ For deeper analysis of a supplied public YouTube video, choose the optional `you
 
 When an already collected shortlist is burdensome to compare, you may choose the optional `evidence_rank` helper within the user's authorized paid-provider scope. Read `source_info` for `evidence` and its helper method with `method({ name: "evidence-rank" })`; the helper is the shared `evidence` tool's `evidence_rank` action. Supply the question and excerpts already obtained; the helper suggests a reading order and can compare them with a claim, but never fetches or drops candidates. Contradictions are relevant, unscored candidates remain available, and confidence describes model uncertainty rather than truth. Skip it for a few obvious items. Do not add `evidence` to planned methods or save a report under it. Read every relied-on report in full and check load-bearing originals regardless of ranking.
 
-Reach each source method through `method({ name })`, as below. A user can also start one directly from Dig's methods as the host lists them (as skills, prompts or commands), and then you run that method. A provider call's result is text: a first line with the source, action, status, receipt id, the call's cost and the dig's running cost, then the action's own text, then links to the call's receipt and its retained original, which `library_read` reads, and for an action such as `x_images` the pictures. A failed call is marked as an error. The core tools (`dig_start`, `dig_finish`, `research_save`, `library_list`, `library_detail`, `library_receipts`, `library_x_posts`, `library_search`, `library_read`, `source_info`, `settings`) return their complete result in `structuredContent` and a one-line summary in `content`: a read's text is in `structuredContent.text` with `nextOffset`. A host may hand you the `structuredContent` object itself as the tool result; then read those fields at its top level.
+Read the source method by name via `method` or the host's skill or prompt. Provider results include status, receipt ID, call and running costs, source text, links to receipts and originals, and sometimes pictures. Core tools return full results in `structuredContent` with a short `content` summary. Some hosts unwrap this object. For `library_read`, read `text` and follow `nextOffset`.
 
 Use only enabled sources. If the user asks for one that is disabled or not ready, say so and name what is missing; enabling a source is the user's choice in Dig's settings, and credentials are set by the user outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Never ask for, print or copy a key, and never substitute another source silently. Use `library_search` to locate passages inside full saved reports/answers (or `file` for one report); inspect coverage/fallback warnings and then read full reports with `library_read`. Search scores are discovery aids, not truth. Before paying for fresh research, the `library` method (`method({ name: "library" })`) can show what earlier digs already found.
 
@@ -29,7 +41,7 @@ Use only enabled sources. If the user asks for one that is disabled or not ready
 
 For a cross-market listing comparison, supplier trace, suspected rebrand or request to compare delivered prices, read `method({name:"sourcing"})`. This is a workflow for the initiating thread. It coordinates ordinary commerce, China social and document methods. Never add `sourcing` to planned methods or use it as a report source. Use `commerce` alone for a single marketplace lookup.
 
-## Choose the fewest sources
+## Choose sources for the question
 
 Pick a source only because it answers a named part of the question; never run every source by default.
 
@@ -42,7 +54,7 @@ Before choosing among paid tools, look at each source's `history` in `source_inf
 - `github`: discover, compare and rank public repositories for a need.
 - `papers`: scholarly literature, citations, related work, full text.
 - `sec`: free, keyless SEC EDGAR filings (10-K, 10-Q, 8-K, S-1, DEF 14A, 13F, Form 4), company submission histories, and structured XBRL financial facts.
-- `dataforseo`: paid search-market data (SERPs, keywords, rankings, backlinks, local business, AI visibility) from DataForSEO's v3 API. `dataforseo-ai-visibility`: a brand's mentions and citations in AI answers, compared with competitors and over time, from DataForSEO LLM Mentions.
+- `dataforseo`: paid Google reverse image search for public catalog photos and drawings, search results, keywords, rankings, backlinks, local business and AI visibility. Check explicit opt-in first. `dataforseo-ai-visibility` covers mentions and citations in AI answers.
 - For X, lead with X's API. For a supplied post's text, call `x_post` inline. Choose `x-post` for the thread, article, media or reactions, and `x-trace` to follow a claim through the people and sources behind it. Give the tracer seeds and a budget in post and account reads. For a specific reply coverage gap, `x_reply_page` offers a separate Just One sample with a continuation cursor.
 - For what's new on X, use `x-breadth` to find developments and `x-judge` to check their significance. Start with a time-bounded `x_search_posts` by recency. For growth claims, compare equal complete periods via `x_count_posts` and check for echoes of one source. Use free local `library_x_posts` to find prior reads, including answers that only match the question’s terms through their parent ID. Check `followUp` for questions still missing a reply before paying for more. Inspect images with `x_images` and reserve Grok (`xsearch`) for semantic leads or targeted video.
 - For a person's own X bookmarks or likes, call `x_bookmarks` or `x_likes` directly under a dig, with optional `match` and X sign-in. `x_explore` finds trends by place, reads Lists, and finds Communities by topic. `x_community` reads a Community and its posts.
@@ -67,22 +79,18 @@ Before choosing among paid tools, look at each source's `history` in `source_inf
 
 When the goal is to improve how a website gets found or compare its opportunities with competitors, read [the website opportunity workflow](references/website-opportunities.md). It connects customer intent and quantitative observations to actual cited/competing and owned pages, then to a specific change and verification. The initiating conversation owns that cross-source interpretation. Use the existing DataForSEO and AI visibility methods, Exa page reads and any supplied owner exports; there is no new specialist service or stored-metrics authority.
 
-## Run one source
+## Run one investigation
 
-A single source is complete research on its own. Call `dig_start` first, even for one source, with `project`, the explicit absolute project directory from the user's workspace (never Dig's install or cache directory), and the `question`. It returns the `dig` handle; pass it to every provider call, to `research_save` and to a worker's assignment. Then read the method with `method({ name })` and run it inline, or start one ordinary worker for it with a full assignment, as described under "Give every worker a full assignment" below. The reading rules below still apply to a worker's report.
-
-## Run several sources, when you choose to
-
-Composing sources is your decision and your work; Dig does not do it for you.
-
-1. Group them: call `dig_start` once with `project` (the absolute project directory), the `question`, the `planned` method names (for example `["x-judge", "x-breadth"]`) and, when redoing an earlier dig, `refreshes: <old dig id>`. It returns the `dig` handle that every worker's assignment carries. Refreshing an earlier dig, even with one source, starts a dig with `refreshes`.
-2. Choose independent parallel work or staged reuse according to the question. Run independent methods together when separate discovery or an independent check is useful. When one method's inventory should inform another, let it save first; read its full report and load-bearing originals, then give the next worker those retained references and the specific remaining question. For example, X breadth can find the landscape before X judge investigates the disputed claims. Do not pay for two broad searches by reflex. Start ordinary workers with full assignments as described below; do not tell them how to search, because their method decides that.
-3. Choose each worker's model and effort when you start it, guided by the method's `workerDefault`. It is Dig's suggestion, or the user's own when its `basis` says they set it in Dig's settings; follow a user-set suggestion unless the task or the user says otherwise. Neither is a pin: choose differently when the task warrants it, and say what you chose. Dig's own suggestions name OpenAI models; on a host that does not offer the suggested model, start an ordinary general-purpose worker on a model the host offers, using the suggested effort as a guide to how demanding the method is. Workers are ordinary, fresh workers: no generated agent definitions or persistent workers are needed, and none should be assumed. The method confines a worker to its source; the host may still show it other Dig tools, so do not claim per-worker tool isolation.
-4. Wait for all of them. Do not impose your own timeout on a slow worker or one waiting for approval; wait for completion, an explicit failure or an explicit cancellation.
+1. For saved-only work follow `library`. For supplied-only evidence, review that material in place. Neither requires a new dig or new reports.
+2. Before the first provider call use `dig_start` once with the user's absolute project directory and question. Never use Dig's install or cache directory. For multiple sources add the `planned` source methods. When refreshing completed research include `refreshes` with the earlier dig ID, even for one source.
+3. Use that handle for every assignment, provider call and `research_save`. A source's standalone direction to start a dig applies only if no handle exists yet. Its single-source restriction applies during that assignment. After saving, the parent resumes the investigation on the same handle.
+4. A single source can suffice. Read its method and run it inline or give an ordinary worker the full assignment below. Follow the deep workflow when selected. Run independent work together. For dependent checks, first read the earlier report and originals, then pass the identifiers and outstanding question to the next researcher. Avoid duplicate paid searches.
+5. Respect user and host model choices. Use each method's `workerDefault` as guidance. Prefer the user's configured suggestion where available. Otherwise choose an available authorized model and suitable effort. Report meaningful substitutions. Dig does not isolate worker tools or require generated agent profiles.
+6. Wait for all workers. A slow response or pending approval is not a failure. Wait for completion, explicit failure or cancellation.
 
 ### Wave 2: Follow load-bearing leads across sources
 
-Keep "Choose the fewest sources" for narrow questions: do not add a second wave by reflex. When a Wave 1 report's `## Needs Follow-Up` names a concrete off-platform lead that a load-bearing claim rests on, check whether that target source is enabled in `source_info` and hop to it under the same `dig` handle before `dig_finish`:
+For a narrow question, follow only leads that could change the answer. When a Wave 1 report's `## Needs Follow-Up` names a concrete off-platform lead that a load-bearing claim rests on, check whether that target source is enabled in `source_info` and hop to it under the same `dig` handle before `dig_finish`:
 
 - a linked YouTube video → `youtube` (transcript) or `youtube-video` (deeper video analysis);
 - a cited paper, DOI or arXiv ID → `papers`;
@@ -99,9 +107,7 @@ Pass the Wave 2 worker (or inline run) the exact identifier or URL, the retained
 
 ## Give every worker a full assignment
 
-A worker knows only what its assignment tells it. It has not seen this conversation, the files and reports you read, the earlier digs you checked or what the user has already settled, and it should not have to ask you anything to begin. In Codex, choosing a worker's model or effort rules out a full-history fork, because a full fork keeps your own model and effort (use the current host’s supported fork options; on hosts that accept only `all` or `none`, choose `none` for a model or effort override). A worker started as `workerDefault` suggests therefore starts with none of this conversation, or only the last few turns you chose to fork, and even forked history reaches it as background rather than as its task. Write every assignment as though the worker has seen nothing.
-
-A one-line question is almost never enough. Given only a question, a worker researches the generic version of it, spends paid calls rediscovering what you already know and misses what would make the answer useful. Write the assignment so that someone who joined the conversation just now could do the work. Include whatever applies:
+Write a self-contained assignment even for a worker with shared history. In Codex a model or effort override requires a fresh context on hosts with only `all` and `none` fork options. A full fork inherits the parent model and effort. Give each worker enough context to avoid paying to repeat earlier research.
 
 - **The question and its purpose:** the question in full; the decision, comparison or claim it serves; what a useful answer would settle.
 - **What is already known:** facts already established, sources and earlier digs already checked, and what to skip so the worker does not repeat it. Say what the user doubts or wants tested.
@@ -112,9 +118,7 @@ A one-line question is almost never enough. Given only a question, a worker rese
 - **What must stay private:** a worker's queries go to third-party providers. Name any context that must not appear in them.
 - **The mechanics:** today's date; the `dig` handle; the method's exact name, with the instruction to read that whole method with `method({ name })` before its first call; and the return you expect: the `Primary artifact:` path, the status, and any assumption the worker had to make about the question.
 
-Give context, not method. The assignment says what the question means and what is already known; the method decides the queries, passes, filters and ordering. Telling the X judge that the vendor's official handle is `@example` and that the dispute began on March 3 is context; telling it to run three passes with `min_faves:50` is method.
-
-When several workers share a question, give each of them the whole shared context, and add only what belongs to one method. A method you run inline needs no assignment: this thread already holds the context.
+Let source methods choose queries, passes and filters. Include a relevant handle and date, for example, and avoid prescribing engagement thresholds. In discovery briefs keep candidate explanations separate from established facts.
 
 ## Read and check: hard rules
 
@@ -124,9 +128,11 @@ When several workers share a question, give each of them the whole shared contex
 - Keep each source's limits attached to its claims. Separate what was observed from what was inferred. Say which claims are corroborated, single-source, disputed or unresolved; repeated social claims are not facts.
 - Each report's `## Needs Follow-Up` section lists checks it leaves to you.
 
+Before answering, revisit the least resolved part of the question. If a different kind of evidence could change the answer, pursue it within scope. Ask what else could explain the same observations and check the specific link needed for your conclusion. If a record covers a candidate, establish its connection to the actual subject before applying it.
+
 ## Answer, and record it when you grouped the dig
 
-Answer with citations: the report files you read and the underlying pages, posts, papers or calls. Cite a report by its absolute `path`, as `research_save` and `library_read` return it. When you grouped several sources in the dig, call `dig_finish` with the `dig` handle, the `answer` you gave, its `status` and `reports`, the file names of the reports you read (for example `["x-judge.md", "x-breadth.md"]`). Library-relative references and absolute saved paths are also accepted after the server verifies that they belong to this dig; answer metadata still stores filenames. The status says whether your answer settles the question: `answered` (it does; name the reports it relies on), `partly-answered` (part of the question is still open) or `unanswered`. A single-source dig needs no answer record.
+Answer with citations: the report files you read and the underlying pages, posts, papers or calls. Cite a report by its absolute `path`, as `research_save` and `library_read` return it. When grouping multiple reports, including different methods for one source such as X, call `dig_finish` with the `dig` handle, the `answer` you gave, its `status` and `reports`, the file names of the reports you read (for example `["x-judge.md", "x-breadth.md"]`). Library-relative references and absolute saved paths are also accepted after the server verifies that they belong to this dig; answer metadata still stores filenames. The status says whether your answer settles the question: `answered` (it does; name the reports it relies on), `partly-answered` (part of the question is still open) or `unanswered`. One standalone source report needs no answer record.
 
 ## Fail honestly
 

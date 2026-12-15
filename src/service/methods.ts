@@ -135,7 +135,7 @@ let cachedMethods: Promise<Methods> | undefined;
 /** The methods the service serves, loaded once per process. */
 export const methods = (): Promise<Methods> => (cachedMethods ??= loadMethods());
 
-/** The methods listed to a client: `dig`, `library`, `setup`, `sourcing`, and those of enabled sources, in folder order. */
+/** A workflow can span several sources, so core methods stay discoverable as sources change. */
 export function listedMethods(all: Methods, enabled: readonly string[]): Method[] {
   const knownEnabled = enabled.filter((id) => ALL_SOURCE_IDS.includes(id));
   const names = new Set(allMethodsFor(knownEnabled));
@@ -253,7 +253,7 @@ const PromptArgsSchema = toMcpSchema(
 const MethodToolInputSchema = toMcpSchema(
   Schema.Struct({
     name: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description: "The method's name, as source_info gives it.",
+      description: "A core workflow name or a source method from source_info.",
     }),
     file: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -263,8 +263,12 @@ const MethodToolInputSchema = toMcpSchema(
   }),
 );
 
+export const DEEP_RESEARCH_GUIDANCE =
+  "For deep or comprehensive investigations, read method({name}) with commerce-deep-dive for products, x-deep-dive for X or deep-research otherwise. These are parent workflows, never planned sources or paid research jobs.";
+
 const METHOD_DESCRIPTION =
-  "Read a Dig method: the instructions for researching one source (or for running a dig, sourcing a product, reusing the library, or setting Dig up), which say what to search, how to weigh it and how to save the report. source_info names each source's methods. method({ name }) returns a method's instructions; method({ name, file }) returns one of its supporting files, by the path the instructions give.";
+  "Read a Dig workflow or source method. " + DEEP_RESEARCH_GUIDANCE +
+  " Other workflows include dig, sourcing, library and setup. source_info lists source methods. Supply file to read a supporting file by its relative path.";
 
 /**
  * Registers the MCP Skills extension, one prompt per enabled non-helper method, and the

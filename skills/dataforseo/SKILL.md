@@ -1,6 +1,6 @@
 ---
 name: dataforseo
-description: Paid search-market data from the full DataForSEO v3 API (SERPs, keywords, rankings, backlinks, local business, reviews, AI visibility), reading the docs before every endpoint, through Dig's tools.
+description: Paid Google reverse image search and search-market data through DataForSEO. Research public catalog images, search results, keywords, rankings, backlinks, local business, reviews and AI visibility. Read the docs for each endpoint.
 ---
 
 # DataForSEO research
@@ -60,6 +60,10 @@ Use `dataforseo_docs_sections` only when the section is genuinely unclear. Docum
 
 Do not narrow this method to remembered endpoints.
 
+## Google reverse image search
+
+For a public product image, diagram or other catalog asset, read [visual search](references/visual-search.md) before using `serp/google/search_by_image`. This is a separate paid source choice. Use it only when opted in. Pass promising page URLs back to the initiating conversation to check with other sources.
+
 ## Website opportunities and GEO recipes
 
 For website, competitor, AI citation, page-access, ad/landing, or local & review questions (Google Maps & Business Profile reviews, Yelp, Tripadvisor, Trustpilot, App Store & Google Play reviews, and Google Trends), read [the website and GEO recipe router](references/website-recipes.md). It gives purpose-specific endpoint routes, minimal request bodies, and interpretation boundaries. Follow its answer → cited/competing page → owned-page chain; return a precise page-reading queue to the parent when page evidence is outside this source's scope. A metrics-only sample does not establish a complete website diagnosis. Use adaptive batches for the actual decision rather than a fixed tiny pilot or an automatic broad crawl.
@@ -81,6 +85,8 @@ Each `dataforseo_request` records the cost DataForSEO returned in the call's rec
 Dig always requests the full response, because only it reports the call's cost; do not add DataForSEO's `.ai` suffix. The output omits null and empty fields and is truncated past 60,000 characters. When it is truncated, the complete response is the call's retained original (when raw retention is on): the call's result links it, and `library_list` gives its `rawFile`; read it with `library_read`.
 
 Check both the top-level and per-task `status_code`; `20000` means success. `40102` (No Search Results) is a completed search with no results, which is negative evidence. `40106` returned partial results and did not charge for the missing pages. `20100`, `40601` and `40602` mean the task is accepted but not ready; retrieve it later with its documented `task_get` path. For any other task status, read Appendix and report the meaning instead of retrying into a different question.
+
+Dig can reuse an identical completed call for ten minutes, including a GET that returned a pending provider status. First finish any active Dig job with `job`. If the completed GET explicitly says the provider task is still pending, work on other evidence. For the next authorized check, wait out reuse or deliberately set top-level `fresh: true` on the documented GET for that same task ID when its possible cost is authorized. Never refresh a submission, ambiguous failure or in-flight job. A provider task ID is separate from a Dig job ID.
 
 ## Preserve metric meaning
 

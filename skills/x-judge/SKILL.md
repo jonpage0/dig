@@ -5,6 +5,8 @@ description: Weigh new developments, trend claims and disputes on X using time-b
 
 # X judge
 
+For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents and a separate verifier subagent when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
+
 Use this method for X.com posts, discourse, claims, handle-specific searches, date windows, and public engagement when the question needs the evidence weighed, not just found.
 
 Run this method inline in the thread that needs it, or as an ordinary source worker that the parent thread started with this method for this one question. Either way, run it yourself and stay the judge: never start an X breadth finder, another judge, or any other agent, and never coordinate a pair.

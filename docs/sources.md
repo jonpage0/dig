@@ -1,6 +1,6 @@
 # Sources and their keys
 
-Dig has 30 research sources and 2 shared tools, with 110 actions between them and 35 research methods (42 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
+Dig has 30 research sources and 2 shared tools, with 110 actions between them and 35 research methods (45 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
 
 ```json
 { "dig": "<the handle dig_start returned>", "action": "x_post", "args": { "posts": ["https://x.com/…/status/…"] } }
@@ -54,19 +54,24 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Facebook ads (`facebook_ads`) | Meta Ad Library advertisers, ads and transcripts | `SCRAPECREATORS_API_KEY` | `facebook_ad_library` $ | `facebook-ads` | ScrapeCreators credits |
 | Google ads (`google_ads`) | Ads Transparency Center advertisers, their ads and ad details | `SCRAPECREATORS_API_KEY` | `google_ad_library` $ | `google-ads` | ScrapeCreators credits |
 | LinkedIn ads (`linkedin_ads`) | Ad Library ads with their payer and published targeting and impressions | `SCRAPECREATORS_API_KEY` | `linkedin_ad_library` $ | `linkedin-ads` | ScrapeCreators credits |
-| DataForSEO (`dataforseo`) | Search results, keywords, rankings, backlinks, Google Trends, Google ads, app-store and Trustpilot reviews, AI visibility | `DATAFORSEO_USERNAME`, `DATAFORSEO_PASSWORD` | `dataforseo_docs_sections`, `dataforseo_docs_index`, `dataforseo_docs_read`, `dataforseo_request` $ † | `dataforseo`, `dataforseo-ai-visibility` | US dollars per request, as DataForSEO reports; the sandbox is free |
+| DataForSEO (`dataforseo`) | Google reverse image search, search results, keywords, rankings, backlinks, Google Trends, Google ads, app-store and Trustpilot reviews, AI visibility | `DATAFORSEO_USERNAME`, `DATAFORSEO_PASSWORD` | `dataforseo_docs_sections`, `dataforseo_docs_index`, `dataforseo_docs_read`, `dataforseo_request` $ † | `dataforseo`, `dataforseo-ai-visibility` | US dollars per request, as DataForSEO reports; the sandbox is free |
 | Video analysis (`video`, shared tool) | A supplied video or clip, through Elorian Glimpse | `ELORIAN_API_KEY` | `video_analyze` $ † | helper `video-analyze` | Unknown (tokens shown) |
 | Evidence ranking (`evidence`, shared tool) | A reading order for supplied excerpts, through TypeSafe Jev | `TYPESAFE_API_KEY` | `evidence_rank` $ | helper `evidence-rank` | Unknown (tokens shown) |
 
-Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 110 actions of which 42 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup`, `sourcing` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 42 methods.
+Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 110 actions of which 42 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup`, `sourcing`, `deep-research`, `commerce-deep-dive`, `x-deep-dive` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 45 methods.
 
 A source method gives instructions for researching one source, including what to search, how to weigh it and how to write the report. Your assistant reads one with the `method` tool, or receives it from the host as a prompt or skill. One key can cover several sources: ScrapeCreators serves several social sources, the ad libraries and hosted YouTube transcripts; TikHub serves advanced Reddit, China social, TikTok ads and some X reads.
+
+## Deep investigations
+
+The initiating conversation can choose [deep research](../skills/deep-research/SKILL.md), the [commerce deep dive](../skills/commerce-deep-dive/SKILL.md) or the [X deep dive](../skills/x-deep-dive/SKILL.md). Each is available as a workflow through skills, prompts and `method`. Only the underlying research methods belong in `dig_start.planned` and source reports. For a named release, the GitHub method checks the relevant revision directly. For broad alternatives it still searches across projects.
 
 ## Marketplace research
 
 Use the [sourcing workflow](../skills/sourcing/SKILL.md) to compare sellers and trace a product. It uses the ordinary source reports. For eBay and international Alibaba.com, it guides a document lookup with Exa. Those pages can be incomplete, cached or unavailable.
 
 - With Commerce enabled, `commerce_resolve` handles full marketplace URLs locally and recognizes Amazon, AliExpress and eBay short links. `commerce_storefront` reads public Shopify product JSON. `commerce_landed_cost` calculates a USD order subtotal from supplied USD or CNY amounts and a dated exchange rate when needed. All three work without keys.
+- For a broader visual search, [Google search by image through DataForSEO](../skills/dataforseo/references/visual-search.md) uses the public catalog URL directly. This requires separate opt-in. The visual destination index preserves positions within each block. Check the retained original for incomplete previews.
 - Just One can convert a public Amazon, eBay or Shopify item-photo URL for a separate 1688 search. The gallery route lists supplier images for visual inspection. A freight estimate covers only the Chinese leg.
 
 - Amazon uses `SCRAPE_DO_API_KEY` or `SCRAPEDO_API_TOKEN` for current listings, offers and discovery. `NEXSCOPE_API_KEY` provides Amazon reviews and history.

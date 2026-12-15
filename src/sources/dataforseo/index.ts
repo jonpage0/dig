@@ -224,6 +224,36 @@ function classify(task: DfsTask): TaskClass {
   return Array.isArray(task.result) && task.result.length > 0 ? "results" : "none";
 }
 
+// Visual matches are nested below the ordinary SERP items. Index the destination pages before
+// preview truncation, keeping their original positions even when a thumbnail has no page.
+function visualMatchIndex(tasks: readonly DfsTask[]): string {
+  const items = (value: unknown): readonly unknown[] =>
+    value && typeof value === "object" && "items" in value && Array.isArray(value.items) ? value.items : [];
+  let index = "";
+  for (const [t, task] of tasks.entries()) {
+    if (!Array.isArray(task.result)) continue;
+    for (const [r, result] of task.result.entries()) {
+      for (const [b, block] of items(result).entries()) {
+        if (!block || typeof block !== "object" || !("type" in block) || block.type !== "images") continue;
+        const matches = items(block);
+        let heading = `\nVisual matches (task ${t + 1}, result ${r + 1}, block ${b + 1}, ${matches.length} entries)\n`;
+        for (const [i, match] of matches.entries()) {
+          if (!match || typeof match !== "object" || !("url" in match) || typeof match.url !== "string") continue;
+          const page = URL.parse(match.url);
+          if (!page || !["http:", "https:"].includes(page.protocol) || page.username || page.password) continue;
+          const line = `${i + 1}. ${page.href}\n`;
+          if (index.length + heading.length + line.length > 12_000) {
+            return index + "\n[Visual match index incomplete. Check the task data or retained original for remaining URLs.]";
+          }
+          index += heading + line;
+          heading = "";
+        }
+      }
+    }
+  }
+  return index.trimEnd();
+}
+
 function describe(
   payload: unknown,
   httpStatus: number,
@@ -276,13 +306,17 @@ function describe(
           : "empty";
   const notes = [
     classes.includes("notReady")
-      ? "A task without results yet (20100, 40601, 40602) is retrieved later with its documented task_get path and id."
+      ? "Retrieve a pending task later with its documented task_get path and ID. Dig can reuse a pending GET for ten minutes. Check the DataForSEO method before another billable read. Never resubmit the task."
       : null,
     classes.includes("partial")
       ? "40106: DataForSEO returned partial results and did not charge for pages it could not retrieve."
       : null,
     classes.includes("error") ? "Look up other task codes in the documentation's Appendix (errors)." : null,
   ].filter((note): note is string => note !== null);
+  if (call.path.startsWith("serp/google/search_by_image/task_get/advanced/")) {
+    const index = visualMatchIndex(tasks);
+    if (index) notes.push(index);
+  }
   const results =
     JSON.stringify(
       compact(
@@ -499,7 +533,7 @@ const DataForSeoRequestSchema = Schema.Struct({
 export const dataforseoRequestAction = defineAction({
   name: "dataforseo_request",
   description:
-    "Call any DataForSEO v3 endpoint with the documented method and task array. Paid per request: the returned USD cost is recorded. sandbox: true returns free dummy data for checking a request shape, and records no charge.",
+    "Call any DataForSEO v3 endpoint, including Google reverse image search (search_by_image), with the documented method and tasks. Paid per request in USD. sandbox: true returns free dummy data for checking a request shape.",
   schema: DataForSeoRequestSchema,
   slow: true,
   billing: meteredBilling<Schema.Schema.Type<typeof DataForSeoRequestSchema>>(
@@ -613,9 +647,9 @@ export const dataforseoSource: SourcePlugin = defineSource({
   group: "markets",
   skills: ["dataforseo", "dataforseo-ai-visibility"],
   label: "DataForSEO",
-  description: "SERPs, keywords, rankings, backlinks, local business and AI visibility",
+  description: "Google reverse image search, SERPs, keywords, rankings, backlinks, local and AI visibility",
   about:
-    "Search-market data: Google results pages, keyword volumes, rankings, backlinks, local businesses and AI-search visibility, plus Google Trends, the ads a company runs on Google, and app-store and Trustpilot reviews. Dig reads DataForSEO's documentation before calling an endpoint.",
+    "Google reverse image search for public photos and drawings, Google results pages, keyword volumes, rankings, backlinks, local businesses and AI-search visibility, plus Google Trends, the ads a company runs on Google, and app-store and Trustpilot reviews. Dig reads DataForSEO's documentation before calling an endpoint.",
   providers: [{ name: "DataForSEO v3 API", url: "https://dataforseo.com" }],
   billing:
     "Paid per request in US dollars from a prepaid DataForSEO account. Dig records the cost each live response reports, and unknown when no complete response arrived; the free sandbox checks request shapes with dummy data and records no charge.",

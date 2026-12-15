@@ -5,6 +5,8 @@ description: Trace an X claim, thread or account to its sources and check firsth
 
 # X trace
 
+For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents and a separate verifier subagent when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
+
 Use this method when the question is who is behind a conversation on X and what they actually know: follow a thread, look at the people commenting, check their profiles and what they usually post, and find related posts and people the way a careful reader would, by following what each voice points to. You do the reading and the judging yourself, with X's own API. Likes and reposts tell you how far something travelled, never whether to believe it.
 
 Run this method inline in the thread that needs it, or as an ordinary source worker that the parent thread started with this method for this one question. Either way, run it yourself: never start another X method or any other agent.

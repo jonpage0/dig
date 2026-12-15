@@ -32,7 +32,7 @@ import {
 } from "./card.ts";
 import { runCli } from "./cli.ts";
 import { health, readServiceFile, serve } from "./daemon.ts";
-import { loadMethods, methodFile, promptedMethods } from "./methods.ts";
+import { listedMethods, loadMethods, methodFile, promptedMethods } from "./methods.ts";
 import { runSetupPreset, runSetupWizard } from "./setup-tui.ts";
 import { CORE_ORDER, SOURCE_TOOLS, parseAction, sourceToolOf } from "./surface.ts";
 
@@ -211,6 +211,24 @@ describe("Dig 2.0 Service Layer (Effect 4.1.5)", () => {
       false,
       "Helper-only youtube-summarizer must not be registered as a prompt",
     );
+  });
+
+  it("deep workflows and their supporting files are available even without live sources", async () => {
+    const all = await loadMethods();
+    const core = promptedMethods(listedMethods(all, []));
+    for (const name of ["deep-research", "commerce-deep-dive", "x-deep-dive"]) {
+      const prompt = core.find((m) => m.name === name);
+      assert.ok(prompt, name);
+      assert.equal(prompt.source, null);
+    }
+    for (const [name, path] of [
+      ["deep-research", "references/verifier.md"],
+      ["deep-research", "references/software.md"],
+      ["dataforseo", "references/visual-search.md"],
+    ] as const) {
+      const file = methodFile(all.byName.get(name)!, path);
+      assert.ok("text" in file && file.text.length > 0, path);
+    }
   });
 
   it("setup-tui refuses cleanly without a TTY and applies presets non-interactively", async () => {
@@ -710,6 +728,21 @@ describe("Dig 2.0 Service Layer (Effect 4.1.5)", () => {
           assert.ok(toolNames.includes(core), `Expected core tool ${core} in tools/list`);
         }
         assert.ok(toolNames.includes("method"));
+        const prompts = await plain.client.listPrompts();
+        for (const name of ["deep-research", "commerce-deep-dive", "x-deep-dive"]) {
+          assert.ok(prompts.prompts.some((p) => p.name === name), name);
+          const question = "Which record establishes the relationship?";
+          const prompt = await plain.client.getPrompt({ name, arguments: { question } });
+          const body = await plain.client.callTool({ name: "method", arguments: { name } });
+          const first = prompt.messages[0]?.content;
+          assert.equal(first?.type, "text");
+          const blocks = body.content as { text: string }[];
+          assert.equal(first.text, blocks[0]!.text + "\n## Task\n\n" + question + "\n");
+          for (const tool of ["dig_start", "research_save"]) {
+            const schema = toolsList.tools.find((t) => t.name === tool)!.inputSchema;
+            assert.ok(!JSON.stringify(schema).includes(`"${name}"`), `${name} is a workflow, not a report source`);
+          }
+        }
         assert.ok(toolNames.includes("hackernews"));
         assert.ok(toolNames.includes("exa"));
         assert.equal(toolNames.includes("open_trail"), false, "open_trail must stay removed in Dig 2.0");

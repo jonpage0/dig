@@ -33,6 +33,12 @@ Call `source_info` before the first provider call. If this source is disabled, s
 
 Without a token in `keys.env`, readiness reads `partial`, not setup-required: the actions still run, and readiness does not check a `gh` login. All three actions reach GitHub natively and read public repositories only. They authenticate with `GH_TOKEN`, then `GITHUB_TOKEN`, then a logged-in `gh`; each result names which one it used or says `ANONYMOUS`. Anonymous mode has much lower limits and no collaboration samples (an inspection then says they need a GitHub login and were not fetched, and stays `success`); report it as a coverage limit, never as missing evidence about a repository. An inspection is `partial` only when a section it could fetch failed or was cut short. Search has its own limit of roughly 30 requests per minute; a rate-limit result names the reset time — wait for it or narrow the plan, and record the gap.
 
+## Check a specific repository or release
+
+For a named project and a specific claim, skip the broad search, shortlisting and ranking steps below. Start from the supplied repository and version. Use `github_inspect` for relevant release evidence and `github_read` for the actual files at that ref. Preserve resolved commit IDs and line ranges. Compare with the development branch only if that changes the answer. Distinguish published artifacts, implementation, supported platforms and reproduction. A release tag alone cannot prove what an installer delivered.
+
+For a named issue, package registry or hosted demo outside these actions, give the initiating conversation the exact identifier and unresolved question for a permitted page read. Save a focused report with the normal source card, summary and required audit sections. Reserve the discovery coverage and ranking sections for a request to find alternatives.
+
 ## Frame the request before searching
 
 Write down, in one or two lines each, before the first call:

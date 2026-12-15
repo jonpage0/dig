@@ -20,14 +20,14 @@ const BRAND = '#2d68aa';
 // What each host shows for Dig. The wrappers are the only host manifests: these fields are their source.
 const AUTHOR = { name: 'Jon Page' };
 const REPOSITORY = 'https://github.com/jonpage0/dig';
-const DESCRIPTION = 'Source-specific research tools and methods with a native retained-evidence library.';
+const DESCRIPTION = 'Research with saved evidence, from a single lookup to a verified deep dive across sources.';
 const PROMPTS = ['Research this question with Dig and keep the original evidence.', 'What have I already researched about this topic in Dig?', 'Set up Dig\'s research sources.'];
 const MANIFEST = { name: 'dig', description: DESCRIPTION, author: AUTHOR, homepage: REPOSITORY, repository: REPOSITORY, license: 'MIT' };
 const CODEX = {
   ...MANIFEST, skills: './skills/', mcpServers: './.mcp.json',
   interface: {
     displayName: 'Dig', shortDescription: 'Research, retained.',
-    longDescription: 'Research web documents, repositories, papers, social platforms, commerce and prediction markets with source-specific methods. Retain original responses, save grounded reports and inspect the evidence in a native library. The initiating conversation chooses sources and composes only when needed.',
+    longDescription: 'Research documents, repositories, papers, social platforms, commerce and prediction markets. Ask for a deep dive to follow leads across sources and check the conclusions. Use dedicated workflows for product sourcing and X investigations. Keep original responses and reports in a local evidence library.',
     developerName: AUTHOR.name, category: 'Research', capabilities: ['Read', 'Write', 'Interactive'],
     logo: './assets/logo.png', logoDark: './assets/logo-dark.png', composerIcon: './assets/icon.png', brandColor: BRAND, defaultPrompt: PROMPTS,
   },
@@ -49,7 +49,8 @@ const ANTIGRAVITY = {
   keywords: ['research', 'evidence', 'mcp'],
 };
 // The core methods every installation has take their glyph here; a source's methods take theirs from the glyph table.
-const OWN_GLYPHS = { dig: 'shovel', library: 'library-big', setup: 'sliders-horizontal', sourcing: 'scan-search' };
+const OWN_GLYPHS = { dig: 'shovel', library: 'library-big', setup: 'sliders-horizontal', sourcing: 'scan-search',
+  'deep-research': 'waypoints', 'commerce-deep-dive': 'shopping-cart', 'x-deep-dive': 'radar' };
 
 async function files(dir) {
   const out = [];
@@ -64,7 +65,14 @@ const shorten = (text, max = 72) => { const sentence = text.split(/(?<=\.)\s/)[0
 
 /** The catalog entry a method belongs to, as the service's methods module reads it; null for core methods. */
 const owner = new Map(SOURCES.flatMap(s => [...sourceSkills(s), ...(s.helpers ?? []), ...(s.helperSkill ? [s.helperSkill] : [])].map(name => [name, s])));
-const label = name => { const m = owner.get(name); if (!m) return name === 'dig' ? null : name[0].toUpperCase() + name.slice(1); return name === m.id || name === m.helperSkill ? m.label : `${m.label} ${name.startsWith(`${m.id}-`) ? name.slice(m.id.length + 1).replaceAll('-', ' ') : name.replaceAll('-', ' ')}`; };
+const label = name => {
+  const m = owner.get(name);
+  if (!m) {
+    if (name === 'dig') return null;
+    return (name[0].toUpperCase() + name.slice(1)).replaceAll('-', ' ');
+  }
+  return name === m.id || name === m.helperSkill ? m.label : `${m.label} ${name.startsWith(`${m.id}-`) ? name.slice(m.id.length + 1).replaceAll('-', ' ') : name.replaceAll('-', ' ')}`;
+};
 const glyph = name => OWN_GLYPHS[name] ?? glyphFor(owner.get(name)?.id, name);
 
 const isImplicit = name => { const m = owner.get(name); return !m || m.kind === 'tool'; };
@@ -82,7 +90,13 @@ function antigravitySkill(name, text) {
 function openaiYaml(name, description, prompts) {
   const m = owner.get(name); const icon = `../../assets/skills/${glyph(name)}.svg`;
   const short = m && name === m.id ? m.description : shorten(description);
-  const prompt = { dig: prompts[0], library: prompts[1], setup: prompts[2], sourcing: 'Use $dig:sourcing to trace this product to its supplier, compare delivered costs and check better alternatives.' }[name] ?? `Use $dig:${name} for this question.`;
+  const prompt = {
+    dig: prompts[0], library: prompts[1], setup: prompts[2],
+    sourcing: 'Use $dig:sourcing to trace this product to its supplier, compare delivered costs and check better alternatives.',
+    'deep-research': 'Use $dig:deep-research to investigate this question, follow missing evidence and independently check the conclusion.',
+    'commerce-deep-dive': 'Use $dig:commerce-deep-dive to trace the maker, compare buying routes and verify the exact options.',
+    'x-deep-dive': 'Use $dig:x-deep-dive to trace this claim on X, find original evidence and check what actually happened.',
+  }[name] ?? `Use $dig:${name} for this question.`;
   const implicit = isImplicit(name);
   return ['interface:', `  display_name: ${JSON.stringify(label(name) ? `Dig · ${label(name)}` : 'Dig')}`, `  short_description: ${JSON.stringify(short)}`, `  icon_small: ${JSON.stringify(icon)}`, `  icon_large: ${JSON.stringify(icon)}`, `  brand_color: ${JSON.stringify(BRAND)}`, `  default_prompt: ${JSON.stringify(prompt)}`,
     ...(implicit ? [] : ['policy:', `  # Reached through the dig method's source_info routing or an explicit $dig:${name} mention.`, '  allow_implicit_invocation: false']), ''].join('\n');

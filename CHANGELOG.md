@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.6.0 — 2026-12-15
+
+- Ask for a deep investigation or select Deep research, Commerce deep dive or X deep dive. These workflows request parallel researchers and a separate verifier on hosts that support them. They follow unresolved questions across sources and check the relationships behind a conclusion.
+- Commerce investigations now separate supplier identity from product equivalence and delivered prices. Google reverse image search through DataForSEO can surface export listings beyond one marketplace. The response lists visual-match destinations before the task preview.
+- X investigations follow short replies, corrections and claims into primary evidence. A targeted GitHub check can inspect a named release without a broad repository search.
+- Existing opt-ins, spending limits and report formats are unchanged.
+
 ## 2.5.1 — 2026-12-13
 
 - Sourcing now checks buyer requirements for each variant and component before ranking offers. It distinguishes construction, coating, texture and color, flags missing evidence and revisits earlier picks when a requirement changes.

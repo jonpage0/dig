@@ -9,7 +9,7 @@
 - `src/service/`: the daemon, MCP server, HTTP/SSE API, and Effect CLI (`cli.ts`, `daemon.ts`, `http-api.ts`, `mcp.ts`, `surface.ts`, `methods.ts`, `setup-tui.ts`).
 - `src/frontend/` and `src/ui/`: the localhost React 19 Web SPA (`@effect/atom-react`, TanStack Router, Tailwind CSS v4, live SSE, `/setup` wizard) and the strict-TS formatting/evidence helpers they share.
 - `src/version.ts`, `src/status.ts`, `src/glyphs.ts`: shared version, status words, and Lucide glyph definitions (`allowJs: false` across all of `src/`).
-- `skills/`: the 42 methods, one folder each, written for any host.
+- `skills/`: the 45 methods, one folder each, written for any host.
 - `bridges/papers/`: the Papers bridge's setup and its maintained patches.
 - `assets/`: the logos the host wrappers carry.
 - `optional/dig-routing/`: an instruction-only companion that routes a question to the computer where Dig runs; `.agents/plugins/marketplace.json` lists it.

@@ -93,7 +93,7 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 42 methods · 110 actions · 47 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 45 methods · 110 actions · 47 tools the model sees, with every source on**
 
 Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 15 core Dig tools (including `open_library` and `method`).
 
@@ -127,10 +127,24 @@ Each source and each shared tool is one tool, named after it (`hackernews`, `x`,
 | <img src="docs/logos/polymarket.svg" width="22" height="22" alt=""> | **Polymarket** | Prediction-market odds |
 |  | **SEC&nbsp;EDGAR** | SEC filings (10-K, 10-Q, 8-K, S-1, 13F, Form 4) and structured XBRL company financials |
 |  | **Commerce** | Amazon, Chinese marketplaces, Shopify variants, supplier photos, buyer reviews, freight and order costs |
-|  | **DataForSEO** | Search results, keywords, rankings and backlinks; Google Trends, Google ads, and app-store and Trustpilot reviews |
+|  | **DataForSEO** | Google reverse image search, results, keywords, rankings, backlinks, trends, ads and reviews |
 | <img src="docs/logos/reddit.svg" width="22" height="22" alt=""> | **TikHub&nbsp;Reddit** | Advanced Reddit discovery and enrichment |
 
 The two shared tools work alongside any source: **Video analysis** inspects a video or a clip of one with Elorian Glimpse, and **Evidence ranking** suggests a reading order for a shortlist of excerpts with TypeSafe Jev. [Sources and their keys](docs/sources.md) has each source's keys, actions, methods and costs.
+
+## Ask for a deep dive
+
+Ask naturally, for example “Use Dig to do a comprehensive investigation of who makes this product and what my buying options are.” The host can choose the workflow from your request. To select one yourself, use its name in your host's skill or prompt picker.
+
+| When you want to know | Dig workflow | Codex plugin shortcut |
+| --- | --- | --- |
+| Who makes this exact version, who sells it and what will it cost delivered? | [Commerce deep dive](skills/commerce-deep-dive/SKILL.md) | `$dig:commerce-deep-dive` |
+| Did the claim circulating on X hold up, change or reach a real release? | [X deep dive](skills/x-deep-dive/SKILL.md) | `$dig:x-deep-dive` |
+| What did the first search miss, and what evidence would change the answer? | [Deep research](skills/deep-research/SKILL.md) | `$dig:deep-research` |
+
+The workflows ask the host to split independent questions across researchers, follow promising leads into other records and give the decisive claims to a separate verifier. The original conversation checks the evidence and answers you. Ask for solo work to keep it in one conversation. If the host cannot delegate, the assistant checks the evidence itself and discloses that limit.
+
+A detailed investigation can use more time, tokens and provider calls. Existing source and spending choices still apply. Using a workflow does not enable sources, authorize paid reverse image search or start a provider's deep-research job. Quick lookups, ordinary comparisons and saved-only questions keep their scope.
 
 ## How a question runs
 

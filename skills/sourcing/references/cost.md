@@ -12,6 +12,8 @@ Compare like-for-like offers that meet the requirements. If a cheaper option cha
 - Verify current import treatment against an authoritative source when material. Never assume a low-value shipment is exempt or apply a generic tariff percentage. Where a quote is absent, use a break-even comparison or clearly labeled scenarios.
 - Distinguish delivery from purchase friction. Check stock, arrival window, return destination and payer, dispute protection, warranty, service parts, regional connectors and certifications. The practical choice can be a different product. State the sacrifice.
 
+Compare both sides on the same basis. If one includes freight and the other is only a retail price, describe the price gap and what remains unknown. Do not label it a delivered saving.
+
 ## Local calculation
 
 Call `commerce_landed_cost` once per meaningful scenario. Amounts use USD or CNY and decimal strings. The five charges are for the **whole order**. Omit unknown charges. Enter zero only for an evidenced inclusion, inapplicable leg or confirmed free charge. Combine applicable handling, insurance and conversion fees under `fees` and itemize them in the report. Use the same tax basis for the benchmark.

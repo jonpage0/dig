@@ -5,6 +5,8 @@ description: Find what’s new on X, including early reports, emerging topics, i
 
 # X breadth finder
 
+For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents and a separate verifier subagent when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
+
 Use this method to maximize recall on X.com. Find distinct relevant posts, handles, reply trees, languages, and angles; never decide which side is true. Weighing reach, classifying claims, and verdicts belong to the judge, `x-judge`.
 
 Run this method inline in the thread that needs it, or as an ordinary source worker that the parent thread started with this method for this one question. Either way, run it yourself and stay the finder: never start an X judge, another finder, or any other agent, and never coordinate a pair. A breadth run is useful alone as an inventory. The judge is its complement, and `x-post` goes deep on particular posts: the parent thread may run several, grouped under one dig, and compare the reports. Separate runs do not imply different models, so do not claim model diversity from them.

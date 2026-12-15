@@ -1,0 +1,10 @@
+# Testing software and research claims
+
+Start with the job and a concrete input, environment and success condition. Keep the same criteria for every contender. Preserve the user's exact hardware, latency target or other constraint. When the question is exploratory, report promising experiments separately from installable options.
+
+- For “what actually shipped?”, connect the original post or paper to a repository and exact revision. Use the GitHub method for releases and `github_read` at the relevant ref for the entry point, configuration and tests. Check package availability and the version users can run. Mark main-only work, disabled features, private previews and future commitments.
+- For “is there a better option?”, search by mechanism, hardware target, dependency, format and practitioners' vocabulary beyond the original shortlist. Follow forks, model cards, release threads and implementations cited by maintainers. Record the new leads separately from renamed or derivative projects.
+- For “how fast?”, compare the same workload. Check model version, precision, accelerator, memory, input and output lengths, batch size, concurrency, warm-up, measurement boundary and custom kernels where material. Include a realistic edge case. Separate an author's result, independent reproduction, local measurement and extrapolation. A chart without matching conditions cannot rank the options.
+- For “can I replace this?”, evaluate the whole installable package including integration, platform support, maintenance and the user's essential workflow. Distinguish a substitute from a useful component. Name what reuse saves and what still has to be built. Explain which missing capability would reverse your recommendation.
+
+A claim that a feature is usable today can fail even if its implementation is merged. Compare a named release tag with the development branch and check which artifact the installation instructions actually select. Never imply that you installed, ran or benchmarked something you only read about.
