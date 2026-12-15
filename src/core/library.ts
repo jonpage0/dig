@@ -5,7 +5,7 @@ import { Context, Effect, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ANSWER_STATUSES, digWord, type AnswerStatus } from "../status.ts";
 import { ConfigService, type DigConfig } from "./config.ts";
-import { costSummary, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "./cost.ts";
+import { costSummary, isPriceSample, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "./cost.ts";
 import { LibraryError, RefusalError } from "./errors.ts";
 import { archiveChanges, type ArchiveChange } from "./library-inventory.ts";
 import { frontMatter, reportParts } from "./markdown.ts";
@@ -510,6 +510,17 @@ export function makeLibraryLayer(
   plugins: readonly SourcePlugin[],
 ): Layer.Layer<LibraryService, never, ConfigService | SqlClient.SqlClient | ProgressHub> {
   const sourceLabels = new Map(plugins.map((p) => [p.id, p.label]));
+  const freeResultReads = new Map(plugins.flatMap((source) =>
+    source.actions.flatMap((action) => action.isFreeResultRead
+      ? [[action.name, { source: source.id, matches: action.isFreeResultRead }] as const]
+      : [])));
+  // Project historical charges at both read boundaries. Keep the original log and its index intact.
+  const billedReceipt = (receipt: Receipt): Receipt => {
+    const rule = freeResultReads.get(receipt.tool);
+    if (!rule || receipt.source !== rule.source || !rule.matches(receipt.args)) return receipt;
+    const { knownCost: _, ...rest } = receipt;
+    return { ...rest, cost: [] };
+  };
   const reportSources = new Set(plugins.filter((p) => p.kind !== "tool").map((p) => p.id));
   const methodsBySource = new Map<string, Set<string>>();
   const allMethods = new Set<string>();
@@ -784,7 +795,7 @@ export function makeLibraryLayer(
           rawRel && row.project_folder && row.session_folder
             ? `${String(row.project_folder)}/sessions/${String(row.session_folder)}/${rawRel}`
             : null;
-        return {
+        return billedReceipt({
           id: String(row.receipt_id),
           at: String(row.at),
           ms: Number(row.ms ?? 0),
@@ -800,7 +811,7 @@ export function makeLibraryLayer(
           args: row.args_json ? (JSON.parse(String(row.args_json)) as Record<string, unknown>) : {},
           cost: parsedCost,
           ...(parsedKnown ? { knownCost: parsedKnown } : {}),
-        };
+        });
       };
 
       const listLibrary = ({ dig, compact }: ListingOptions = {}): Effect.Effect<LibraryListing, LibraryError> =>
@@ -996,7 +1007,8 @@ export function makeLibraryLayer(
               }
               // A malformed line must never silently lower an enforced spending total.
               return text.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line) as Receipt)
-                .filter((receipt) => receipt?.dig === dig.dig);
+                .filter((receipt) => receipt?.dig === dig.dig)
+                .map(billedReceipt);
             },
             catch: (e) =>
               e instanceof LibraryError
@@ -1033,7 +1045,7 @@ export function makeLibraryLayer(
           const out: ToolHistoryRow[] = [];
           for (const [tool, receipts] of byTool) {
             // A rejected input is a failed attempt, but supplies no provider price sample.
-            const priced = receipts.filter((r) => r.cost !== null &&
+            const priced = receipts.filter((r) => isPriceSample(tool, r.cost) &&
               !(r.status === "failed" && !r.attempts && r.cost.length === 0));
             const units = [...new Set(priced.flatMap((r) => (r.cost ?? []).map((a) => a.unit)))].sort();
             const typicalCost: CostAmount[] | null = priced.length

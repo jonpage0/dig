@@ -1,4 +1,4 @@
-import { costSummary, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "../core/cost.ts";
+import { costSummary, isPriceSample, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "../core/cost.ts";
 
 const DAY_MS = 86_400_000;
 const MAX_DAILY_COLUMNS = 62;
@@ -207,10 +207,16 @@ export function toolHistory(
     .map(([tool, list]) => {
       list.sort((a, b) => b.time - a.time);
       const priced: Array<readonly CostAmount[]> = [];
+      let known = 0;
+      let freeCalls = 0;
       for (const { call } of list) {
         try {
           const parsed = receiptCost(call).cost;
-          if (parsed !== null) priced.push(parsed);
+          if (parsed !== null) {
+            known++;
+            if (!parsed.length) freeCalls++;
+          }
+          if (isPriceSample(tool, parsed)) priced.push(parsed);
         } catch {
           // ignore malformed cost
         }
@@ -235,8 +241,8 @@ export function toolHistory(
         medianMs: median(msValues),
         typicalCost: priced.length ? typical : null,
         pricedCalls: priced.length,
-        unknownCalls: list.length - priced.length,
-        freeCalls: priced.filter((cost) => !cost.length).length,
+        unknownCalls: list.length - known,
+        freeCalls,
         lastAt: list[0].call.at ?? "",
       };
     })

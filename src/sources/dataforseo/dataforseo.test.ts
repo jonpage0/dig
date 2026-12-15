@@ -8,6 +8,7 @@ import { FreeHttp, makeFreeClient, makePaidClient, PaidHttp } from "../../core/h
 import {
   decodeActionArgs,
   executeAction,
+  isUnpaidCall,
   type ActionContext,
   type AnyActionDefinition,
   type ToolProgress,
@@ -206,16 +207,39 @@ describe("dataforseo source plugin", () => {
       }], 0.0012)),
     );
     const result = await env.run(dataforseoRequestAction, {
-      path: "/v3/serp/google/search_by_image/task_get/advanced/abc", method: "GET",
+      path: "/v3/serp/google/search_by_image/task_get/advanced/12345678-1234-1234-1234-123456789abc", method: "GET",
     });
     assert.equal(env.requests.length, 1);
     assert.equal(result.status, "success");
     assert.equal(result.details?.truncated, true);
-    assert.deepEqual(result.details?.cost, [{ amount: 0.0012, unit: "USD" }]);
+    assert.deepEqual(result.details?.cost, []);
+    assert.match(result.text, /no new charge/i);
+    assert.match(result.text, /0\.0012/);
     const index = result.text.split("Tasks (")[0]!;
     assert.ok(index.includes("60. https://shop.example/item/60"));
     assert.ok(index.includes("2. https://second.example/page"));
     assert.doesNotMatch(index, /preview\.example|organic\.example/);
+  });
+
+  test("only documented task result reads ignore the task cost, never an arbitrary GET or a new submission", async () => {
+    const task = "12345678-1234-1234-1234-123456789abc";
+    for (const path of [
+      `serp/google/search_by_image/task_get/advanced/${task}`,
+      `https://api.dataforseo.com/v3/serp/google/organic/task_get/regular/${task}/`,
+      `/v3/business_data/google/reviews/task_get/${task}`,
+      `app_data/apple/app_reviews/task_get/advanced/${task}`,
+    ]) {
+      assert.ok(isUnpaidCall(dataforseoRequestAction, { path }), path);
+      assert.ok(isUnpaidCall(dataforseoRequestAction, { path, method: "GET" }), path);
+      assert.ok(!isUnpaidCall(dataforseoRequestAction, { path, tasks: [{}] }), path);
+      assert.ok(!isUnpaidCall(dataforseoRequestAction, { path, method: "POST" }), path);
+    }
+    for (const path of [
+      "serp/google/search_by_image/task_post", "serp/google/search_by_image/task_get/advanced",
+      "serp/google/organic/live/advanced", "appendix/user_data", `unknown/task_get/${task}`,
+      `serp/google/search_by_image/other_task_get/advanced/${task}`,
+      `serp/google/search_by_image/task_get/advanced/${task}/extra`,
+    ]) assert.equal(isUnpaidCall(dataforseoRequestAction, { method: "GET", path }), false, path);
   });
 
   test("sandbox call goes to sandbox host and records zero/free cost even when envelope reports cost or transport fails", async () => {

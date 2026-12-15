@@ -2,6 +2,11 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.6.1 — 2026-12-15
+
+- Count DataForSEO Standard task fees once. Free result reads can retrieve a pending task at the spending ceiling and no longer lower the typical price used for paid approvals. Existing library totals and spending checks are corrected on read without modifying saved files.
+- Hosts that hide structured results can request `asText: true` on library and source-information reads to see the same evidence and continuation offsets.
+
 ## 2.6.0 — 2026-12-15
 
 - Ask for a deep investigation or select Deep research, Commerce deep dive or X deep dive. These workflows request parallel researchers and a separate verifier on hosts that support them. They follow unresolved questions across sources and check the relationships behind a conclusion.

@@ -161,13 +161,13 @@ For cross-market research, try “Use Dig’s sourcing skill on this listing. Wh
 
 For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 
-To revisit evidence, start with `library_list({ compact: true })`. Use `library_detail` for one question’s reports and follow-ups, `library_receipts` for a page of calls, and `library_read` to read each original. Omitting `compact` keeps the full cards available to existing clients.
+To revisit evidence, start with `library_list({ compact: true })`. Use `library_detail` for one question’s reports and follow-ups, `library_receipts` for a page of calls, and `library_read` to read each original. Omitting `compact` keeps the full cards available to existing clients. In hosts that display only summaries, request `asText: true` on library reads or `source_info` to see the same page as text.
 
 ## Cost
 
 - **Receipts.** Every call records what the provider reported it cost, in the provider's own units: US dollars, Firecrawl, ScrapeCreators or Scrape.do credits, OpenAlex credits, X post and account reads. Units are never converted or added together. A cost the provider did not report is unknown, never zero.
-- **Running cost.** Every result says what the call cost and what its dig has cost so far.
-- **Spending caps.** `[spend]` supports independent per-dig caps without converting between units: `dig_ceiling_usd` (US dollars), `ask_above_usd` (ask before a paid call at or above its typical cost or unpriced), `max_credits`, `max_x_post_reads`, `max_x_account_reads`, and `max_unknown_calls`. When a cap triggers, Dig asks whether to raise it for that dig or stop.
+- **Running cost.** Every result says what the call cost and what its dig has cost so far. For standard DataForSEO tasks, a price repeated on a free result read is counted once at submission. Existing totals are corrected when read. Archived originals, receipt logs and past written reports are unchanged.
+- **Spending caps.** `[spend]` supports independent per-dig caps without converting between units: `dig_ceiling_usd` (US dollars), `ask_above_usd` (ask before a paid call at or above its typical cost or unpriced), `max_credits`, `max_x_post_reads`, `max_x_account_reads`, and `max_unknown_calls`. A zero in the settings UI disables that limit or approval threshold. When a cap triggers, Dig asks whether to raise it for that dig or stop.
 - **No double charge.** `PaidHttp` never retries failed paid requests, and an atomic SQLite ledger deduplicates concurrent or recent (10-minute) identical calls unless `fresh: true` is explicitly passed.
 
 When a dig has a spending ceiling, distinct paid calls in that dig wait for the prior charge to settle. Each new call checks recorded totals. An individual call can cross a threshold because the provider may disclose the cost only afterward.

@@ -86,6 +86,21 @@ function v3Path(value: unknown): { ok: true; path: string } | { ok: false; error
 
 const docsUrl = (path: string): string => (path ? `${DOCS_ROOT}/${path}.md` : `${DOCS_ROOT}.md`);
 
+// Standard task_get replies echo the task price, even across repeated reads and output formats.
+// Other v3 GETs can be billable. Only recognize documented result routes with a provider task ID.
+function isFreeTaskResult(args: unknown): boolean {
+  if (!args || typeof args !== "object" || !("path" in args) || typeof args.path !== "string") return false;
+  if (("method" in args && args.method !== "GET") || ("tasks" in args && args.tasks !== undefined)) return false;
+  const parsed = v3Path(args.path);
+  if (!parsed.ok || args.path.includes("?")) return false;
+  const [family, ...segments] = parsed.path.split("/");
+  if (!["serp", "merchant", "keywords_data", "business_data", "app_data", "ai_optimization", "on_page"].includes(family)) return false;
+  const id = segments.pop() ?? "";
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return false;
+  if (["advanced", "regular", "html", "json"].includes(segments.at(-1) ?? "")) segments.pop();
+  return segments.length >= 2 && segments.at(-1) === "task_get";
+}
+
 const plain = (text: string): string =>
   text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
@@ -266,13 +281,15 @@ function describe(
   }
   const body = redactValue(payload, knownSecrets()) as DfsEnvelope;
   const tasks = Array.isArray(body.tasks) ? body.tasks : [];
+  const retrieval = isFreeTaskResult(call);
+  const price = retrieval ? "task cost (no new charge)" : "returned cost";
   const lines = [
     head,
     `Status ${body.status_code ?? "missing"} ${body.status_message ?? ""}`.trim() +
-      ` · returned cost ${usd(body.cost)} · ${tasks.length} task${tasks.length === 1 ? "" : "s"}, ${body.tasks_error ?? 0} with errors · ${body.time ?? "time not reported"}`,
+      ` · ${price} ${usd(body.cost)} · ${tasks.length} task${tasks.length === 1 ? "" : "s"}, ${body.tasks_error ?? 0} with errors · ${body.time ?? "time not reported"}`,
     ...tasks.map(
       (task) =>
-        `Task ${task.id ?? "(no id)"}: ${task.status_code ?? "missing"} ${task.status_message ?? ""} · cost ${usd(task.cost)} · result_count ${task.result_count ?? 0}`,
+        `Task ${task.id ?? "(no id)"}: ${task.status_code ?? "missing"} ${task.status_message ?? ""} · task cost ${usd(task.cost)} · result_count ${task.result_count ?? 0}`,
     ),
   ];
   const details = {
@@ -306,7 +323,7 @@ function describe(
           : "empty";
   const notes = [
     classes.includes("notReady")
-      ? "Retrieve a pending task later with its documented task_get path and ID. Dig can reuse a pending GET for ten minutes. Check the DataForSEO method before another billable read. Never resubmit the task."
+      ? "Retrieve a pending task later with its documented task_get path and ID. Never resubmit the task."
       : null,
     classes.includes("partial")
       ? "40106: DataForSEO returned partial results and did not charge for pages it could not retrieve."
@@ -533,9 +550,11 @@ const DataForSeoRequestSchema = Schema.Struct({
 export const dataforseoRequestAction = defineAction({
   name: "dataforseo_request",
   description:
-    "Call any DataForSEO v3 endpoint, including Google reverse image search (search_by_image), with the documented method and tasks. Paid per request in USD. sandbox: true returns free dummy data for checking a request shape.",
+    "Call a DataForSEO v3 endpoint, including Google reverse image search (search_by_image). Metered in USD except free task result reads and sandbox examples.",
   schema: DataForSeoRequestSchema,
   slow: true,
+  isFreeResultRead: isFreeTaskResult,
+  requestIdentity: (args) => ({ args: { ...args }, poll: isFreeTaskResult(args) }),
   billing: meteredBilling<Schema.Schema.Type<typeof DataForSeoRequestSchema>>(
     "USD",
     (body) => {
@@ -613,7 +632,7 @@ export const dataforseoRequestAction = defineAction({
         if (ctx.signal.aborted) return outcome("cancelled", "Research call cancelled");
         const msg = errorText(res.failure);
         ctx.progress({ progress: 3, total: 3, message: `DataForSEO ${method} ${path} failed: ${msg}` });
-        return failed(`DataForSEO request failed: ${msg}${sandbox ? "" : `. ${UNANSWERED_COST}`}`);
+        return failed(`DataForSEO request failed: ${msg}${sandbox || isFreeTaskResult(args) ? "" : `. ${UNANSWERED_COST}`}`);
       }
       if (ctx.signal.aborted) return outcome("cancelled", "Research call cancelled");
 
@@ -652,7 +671,7 @@ export const dataforseoSource: SourcePlugin = defineSource({
     "Google reverse image search for public photos and drawings, Google results pages, keyword volumes, rankings, backlinks, local businesses and AI-search visibility, plus Google Trends, the ads a company runs on Google, and app-store and Trustpilot reviews. Dig reads DataForSEO's documentation before calling an endpoint.",
   providers: [{ name: "DataForSEO v3 API", url: "https://dataforseo.com" }],
   billing:
-    "Paid per request in US dollars from a prepaid DataForSEO account. Dig records the cost each live response reports, and unknown when no complete response arrived; the free sandbox checks request shapes with dummy data and records no charge.",
+    "Prepaid in US dollars. Standard task submissions carry the charge. Reading their results is free even if the response repeats the task price. Metered requests with no complete response have unknown cost. Sandbox examples are free.",
   env: ["DATAFORSEO_USERNAME", "DATAFORSEO_PASSWORD"],
   keys: ["DATAFORSEO_USERNAME", "DATAFORSEO_PASSWORD"],
   credential:

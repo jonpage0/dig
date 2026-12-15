@@ -13,6 +13,7 @@ import { bootDigRuntime } from "../core/runtime.ts";
 import { LibraryService } from "../core/library.ts";
 import { ExecutionService } from "../core/workflow.ts";
 import { readCompleteFile, searchLibrary } from "../frontend/api/client.ts";
+import { toolHistory } from "../ui/usage.ts";
 import { ACCOUNTS, SOURCES } from "../sources/index.ts";
 import { serve } from "./daemon.ts";
 
@@ -29,12 +30,25 @@ test("research discovery, paid admission and evidence readback over the local se
     globalThis.fetch = nativeFetch;
     await rm(tmp, { recursive: true, force: true });
   });
-  await writeFile(join(tmp, "keys.env"), "EXA_API_KEY=exa-test-placeholder\nXAI_API_KEY=xai-test-placeholder\n", { mode: 0o600 });
+  await writeFile(join(tmp, "keys.env"),
+    "EXA_API_KEY=exa-test-placeholder\nXAI_API_KEY=xai-test-placeholder\nDATAFORSEO_USERNAME=test\nDATAFORSEO_PASSWORD=testpass\n",
+    { mode: 0o600 });
   await writeFile(join(tmp, "config.toml"),
-    '[sources]\nenabled = ["exa", "fl-ahca", "x"]\n[spend]\ndig_ceiling_usd = 0.01\nmax_unknown_calls = 1\n');
+    '[sources]\nenabled = ["exa", "fl-ahca", "x", "dataforseo"]\n[spend]\ndig_ceiling_usd = 0.01\nmax_unknown_calls = 1\n');
   let hits = 0;
+  const taskId = "12345678-1234-1234-1234-123456789abc";
+  const taskPath = "serp/google/search_by_image";
+  const reads: string[] = [];
   const streams: string[] = [];
   const provider = HttpClient.make((request) => Effect.gen(function* () {
+    if (new URL(request.url).hostname === "api.dataforseo.com") {
+      reads.push(request.method);
+      const status_code = request.method === "POST" ? 20100 : reads.length === 2 ? 40602 : 20000;
+      const result = status_code === 20000 ? [{ items: [{ title: "Recovered" }] }] : null;
+      return HttpClientResponse.fromWeb(request, Response.json({
+        status_code: 20000, cost: 0.01, tasks: [{ id: taskId, status_code, cost: 0.01, result }],
+      }));
+    }
     if (new URL(request.url).pathname.startsWith("/v1/responses")) {
       streams.push(request.method);
       const response = {
@@ -177,6 +191,42 @@ test("research discovery, paid admission and evidence readback over the local se
       assert.equal(JSON.parse(String(original.text)).tool, "exa_search");
     });
 
+    await t.test("text-only hosts can discover and page through evidence without another provider request", async () => {
+      const previous = await receipts();
+      const before = hits;
+      const textRead = async <T>(name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: { ...args, asText: true } });
+        assert.ok(!result.isError);
+        const [block] = result.content as { text: string }[];
+        const value = JSON.parse(block.text);
+        assert.deepEqual(value, result.structuredContent);
+        return value as T;
+      };
+      const list = await textRead<{ items: { dig: string }[] }>("library_list", { compact: true, query: "Currentexample" });
+      assert.equal(list.items[0].dig, dig);
+      const detail = await textRead<{ reports: string[] }>("library_detail", { dig });
+      const search = await textRead<{ hits: { file: string }[] }>("library_search", { query: "Currentexample", mode: "keyword" });
+      const info = await textRead<{ sources: { enabled: boolean }[] }>("source_info", { source: "exa" });
+      assert.equal(detail.reports[0], latest.file);
+      assert.equal(search.hits[0].file, latest.file);
+      assert.ok(info.sources[0].enabled);
+      const calls = await textRead<{ calls: { rawFile: string }[] }>("library_receipts", { dig, limit: 1, offset: 1 });
+      const file = calls.calls[0].rawFile;
+      const read = async (args: Record<string, unknown>) => {
+        const result = await client.callTool({ name: "library_read", arguments: { file, ...args } });
+        assert.ok(!result.isError);
+        return (result.content as { text: string }[])[0].text;
+      };
+      assert.doesNotMatch(await read({}), /"responses"/);
+      const part = await read({ asText: true, limit: 32 });
+      assert.match(part, /continue at offset 32/);
+      const rest = await read({ asText: true, offset: 32 });
+      const body = (page: string) => page.slice(page.indexOf("\n\n") + 2);
+      assert.equal(JSON.parse(body(part) + body(rest)).tool, "exa_search");
+      assert.deepEqual(await receipts(), previous);
+      assert.equal(hits, before);
+    });
+
     await t.test("search intersects scopes and retains terms after the 32nd unique word", async () => {
       const other = join(tmp, "other");
       await mkdir(other);
@@ -207,6 +257,8 @@ test("research discovery, paid admission and evidence readback over the local se
       const hitsBefore = hits;
       const first = await record({ data: [seed], includes: { users: [{ id: "1", username: "reader" }] } });
       const candidates = await call("library_x_posts", look);
+      const textPosts = await client.callTool({ name: "library_x_posts", arguments: { ...look, asText: true } });
+      assert.deepEqual(JSON.parse((textPosts.content as { text: string }[])[0].text), candidates);
       assert.equal(candidates.total, 0);
       assert.match(JSON.stringify(candidates.followUp), /from:author \(in_reply_to_tweet_id:101\)/);
       const second = await record({ data: [direct], includes: { users: [{ id: "2", username: "author" }] } });
@@ -248,6 +300,64 @@ test("research discovery, paid admission and evidence readback over the local se
       const loaded = await readCompleteFile(file);
       assert.equal(loaded, long);
       assert.equal(JSON.parse(loaded).ending, "complete");
+    });
+
+    await t.test("a paid task can be collected at its ceiling and a pending GET does not hide the final result", async () => {
+      const study = await start("Catalog image");
+      const invoke = (args: Record<string, unknown>) => client.callTool({
+        name: "dataforseo", arguments: { dig: study, action: "dataforseo_request", args },
+      });
+      const submit = { path: taskPath + "/task_post", tasks: [{ image_url: "https://example.com/a.jpg" }] };
+      const collect = { path: taskPath + "/task_get/advanced/" + taskId };
+      assert.match(JSON.stringify((await invoke(submit)).content), /20100/);
+      assert.match(JSON.stringify((await invoke(collect)).content), /40602/);
+      const result = await invoke(collect);
+      assert.match(JSON.stringify(result.content), /Recovered/);
+      assert.match(JSON.stringify(result.content), /cost: free/);
+      assert.match(JSON.stringify((await invoke({ ...submit, tasks: [{ image_url: "https://example.com/b.jpg" }] })).content), /spending ceiling/);
+      assert.deepEqual(reads, ["POST", "GET", "GET"]);
+      const detail = await call("library_detail", { dig: study });
+      assert.deepEqual(detail.cost, { byUnit: { USD: 0.01 }, freeCalls: 2, unknownCalls: 0 });
+      await runtime.runPromise(Effect.gen(function* () {
+        const lib = yield* LibraryService;
+        const server = (yield* lib.toolHistory()).find((r) => r.tool === "dataforseo_request")!;
+        const raw = yield* lib.readDigCalls(yield* lib.resolveHandle(study));
+        const cli = toolHistory(raw)[0];
+        assert.equal(cli.freeCalls, 2);
+        assert.equal(cli.unknownCalls, 0);
+        for (const row of [server, cli]) {
+          assert.equal(row.pricedCalls, 1);
+          assert.deepEqual(row.typicalCost, [{ amount: 0.01, unit: "USD" }]);
+        }
+      }));
+    });
+
+    await t.test("legacy task cost echoes are corrected in lists and spend without changing the receipt log", async () => {
+      const study = await start("Historical task receipts");
+      const read = { path: `/v3/${taskPath}/task_get/advanced/${taskId}`, method: "GET" };
+      const folder = join(tmp, "library", study.split("/")[0], "sessions", study.split("/")[1]);
+      await mkdir(folder, { recursive: true });
+      const log = join(folder, "calls.jsonl");
+      const original = [
+        { args: { path: taskPath + "/task_post", method: "POST" }, amount: 0.0048 },
+        { args: read, amount: 0.0012 }, { args: read, amount: 0.0012 },
+        { args: { path: "another/live" }, amount: 0.0012 },
+      ].map(({ args, amount }, n) => JSON.stringify({
+        id: "historical-" + n, source: "dataforseo", tool: "dataforseo_request", at: new Date().toISOString(),
+        status: "success", ms: 1, dig: study.split("/")[1], args, cost: [{ unit: "USD", amount }],
+      })).join("\n") + "\n";
+      await writeFile(log, original);
+      const expected = { byUnit: { USD: 0.0048 + 0.0012 }, freeCalls: 2, unknownCalls: 0 };
+      assert.deepEqual((await call("library_detail", { dig: study })).cost, expected);
+      assert.deepEqual((await call("library_detail", { dig: study })).cost, expected);
+      const billed = await call("library_receipts", { dig: study }) as { calls: {cost: unknown}[] };
+      assert.equal(billed.calls.filter(c => Array.isArray(c.cost) && !c.cost.length).length, 2);
+      await runtime.runPromise(Effect.gen(function* () {
+        const lib = yield* LibraryService;
+        const resolved = yield* lib.resolveHandle(study);
+        assert.deepEqual(yield* lib.digSpend(resolved), { calls: 4, ...expected });
+      }));
+      assert.equal(await readFile(log, "utf8"), original);
     });
 
     await t.test("a warm list writes no index rows and picks up external edits and removals", async () => {

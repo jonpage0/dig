@@ -9,6 +9,8 @@ Use this method before fresh research, or when the user asks what earlier digs f
 
 Use only this `dig` MCP server's tools. The native library is the one `source_info` reports as `library`; it is separate from any other Dig edition's library, `digs` CLI or dashboard, which this method never reads.
 
+If the host shows only a summary, repeat the free `library_*` read or `source_info` with `asText: true`. Use small pages, `compact: true` for `library_list` and a source filter for `source_info`. Read exact paths returned by Dig. Follow the continuation offsets. Do not guess paths, access the store directly or repeat a paid source call to recover missing text.
+
 ## Find past digs
 
 Start with compact discovery and open the relevant work.

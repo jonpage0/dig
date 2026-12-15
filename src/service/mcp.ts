@@ -142,6 +142,14 @@ const reply = (value: Json, line: string): CallToolResult => ({
   structuredContent: value,
 });
 
+// Some clients display content but omit structuredContent. Let those callers request only
+// the pages they need in text without duplicating every result for other hosts.
+const asText = Schema.optionalKey(Schema.Boolean.annotate({
+  description: "Also return the requested page in text if this host shows only a summary.",
+}));
+const readReply = (value: Json, line: string, text?: boolean): CallToolResult =>
+  reply(value, text ? JSON.stringify(value) : line + " If only this summary is visible, use asText: true.");
+
 const errorText = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
@@ -845,6 +853,7 @@ const ResearchSaveOutput = toMcpSchema(
 );
 
 const libraryPagination = {
+  asText,
   offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
 };
@@ -880,6 +889,7 @@ const LibraryListOutput = toMcpSchema(
 
 const LibrarySearchInput = toMcpSchema(
   Schema.Struct({
+    asText,
     query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
     mode: Schema.optionalKey(Schema.Literals(["hybrid", "keyword"])),
     file: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
@@ -956,6 +966,7 @@ const LibrarySearchOutput = toMcpSchema(
 
 const LibraryReadInput = toMcpSchema(
   Schema.Struct({
+    asText,
     file: Schema.String.check(Schema.isMinLength(1)).annotate({
       description:
         "Library-relative file reference or absolute Primary artifact path inside the active library.",
@@ -978,6 +989,7 @@ const LibraryReadOutput = toMcpSchema(
 
 const SourceInfoInput = toMcpSchema(
   Schema.Struct({
+    asText,
     source: Schema.optionalKey(SourceIdLiteral),
   }),
 );
@@ -1097,7 +1109,7 @@ const sourceInputs = new Map(SOURCE_TOOLS.map((tool) => [tool.name, passThroughS
 
 // ---- Helper: Build `source_info` Response ------------------------------------------------------------------
 
-async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string): Promise<CallToolResult> {
+async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string, text?: boolean): Promise<CallToolResult> {
   return runtime.runPromise(
     Effect.gen(function* () {
       const cfgSvc = yield* ConfigService;
@@ -1206,7 +1218,7 @@ async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string):
         .filter(Boolean)
         .join(", ");
 
-      return reply(
+      return readReply(
         {
           sources,
           library: config.library,
@@ -1216,6 +1228,7 @@ async function runSourceInfo(runtime: DigManagedRuntime, sourceFilter?: string):
           historyDays: HISTORY_DAYS,
         },
         `${counts}, ${sources.filter((s) => s.enabled).length} enabled. Readiness is credential and prerequisite presence only.`,
+        text,
       );
     }),
   );
@@ -1534,7 +1547,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       outputSchema: LibraryListOutput,
       annotations: READ_ONLY,
     },
-    async ({ project, source, query, compact = false, offset = 0, limit = 20 }) => {
+    async ({ project, source, query, compact = false, offset = 0, limit = 20, asText }) => {
       try {
         if (project && !isAbsolute(project)) {
           return refused("project must be an explicit absolute project directory.");
@@ -1550,7 +1563,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
         const page = items.slice(offset, offset + limit);
         const activity = live.slice(offset, offset + limit);
         const nextOffset = offset + limit < items.length ? offset + limit : null;
-        return reply(
+        return readReply(
           {
             library: cfg.library,
             configPath: cfg.path,
@@ -1568,6 +1581,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
             liveTotal: live.length,
           },
           `${page.length} of ${items.length} saved questions${nextOffset === null ? "" : `; continue at offset ${nextOffset}`}; ${live.length} unclaimed retrievals.`,
+          asText,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -1587,7 +1601,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       title: "Inspect a saved dig",
       description:
         "One dig’s question, answer path, current reports, corrections, follow-up excerpts and retrieval totals. Use library_receipts for originals and library_read for full reports.",
-      inputSchema: toMcpSchema(Schema.Struct({ dig: DigHandleString })),
+      inputSchema: toMcpSchema(Schema.Struct({ dig: DigHandleString, asText })),
       outputSchema: toMcpSchema(Schema.Struct({
         dig: Schema.String,
         reports: Schema.Array(Schema.String),
@@ -1597,7 +1611,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       })),
       annotations: READ_ONLY,
     },
-    async ({ dig }) => {
+    async ({ dig, asText }) => {
       try {
         const { calls, reportDetails, ...summary } = await getDig(dig);
         const details = await runtime.runPromise(
@@ -1611,9 +1625,10 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
             }));
           }),
         );
-        return reply(
+        return readReply(
           { ...summary, reportDetails: details, cost: costSummary(calls) },
           `${summary.reports.length} current reports · ${calls.length} calls · ${summary.status}. Read reports with library_read.`,
+          asText,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -1643,7 +1658,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       })),
       annotations: READ_ONLY,
     },
-    async ({ dig, source, tool, status, id, offset = 0, limit = 20 }) => {
+    async ({ dig, source, tool, status, id, offset = 0, limit = 20, asText }) => {
       try {
         const item = await getDig(dig);
         const matches = item.calls.filter((call) =>
@@ -1653,9 +1668,10 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
           (id === undefined || id === call.id));
         const calls = matches.slice(offset, offset + limit);
         const nextOffset = offset + limit < matches.length ? offset + limit : null;
-        return reply(
+        return readReply(
           { dig, calls, total: matches.length, nextOffset },
           `${calls.length} of ${matches.length} receipts${nextOffset === null ? "" : `; continue at offset ${nextOffset}`}.`,
+          asText,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -1669,7 +1685,7 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       title: "Find saved X posts and direct replies",
       description:
         "Free local search in one dig's retained X API post searches, lookups and user timelines plus Just One reply pages. Find an author's reply by words in the parent, including replies such as 'yes'. Matches link to original objects. Follow-up queries are suggestions only. Check coverage before inferring absence.",
-      inputSchema: toMcpSchema(LibraryXPostsInput, { onExcessProperty: "error" }),
+      inputSchema: toMcpSchema(Schema.Struct({ ...LibraryXPostsInput.fields, asText }), { onExcessProperty: "error" }),
       outputSchema: toMcpSchema(Schema.Struct({
         dig: Schema.String,
         status: Schema.String,
@@ -1686,10 +1702,11 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
         const result = await retainedXPosts(args, item.calls, (file, limit) =>
           runtime.runPromise(Effect.flatMap(LibraryService, (lib) => lib.readFile(file, 0, limit))),
           ctx.mcpReq.signal, item.session);
-        return reply(result,
+        return readReply(result,
           `${result.matches.length} of ${result.total} matches in ${result.coverage.postIds} saved X posts · ${result.status}. ` +
           (result.followUp ? `${result.followUp.total} possible questions without a saved reply. ` : "") +
           "Use original.read with library_read to verify.",
+          args.asText,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -1729,9 +1746,10 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
             ),
           ),
         );
-        return reply(
+        return readReply(
           result as unknown as Json,
           `${result.hits.length} hit${result.hits.length === 1 ? "" : "s"} in ${result.coverage.searched_files} of ${result.coverage.eligible_files} files · ${result.status} · ${result.mode_used}${result.warnings.length ? ` · ${result.warnings.length} warning${result.warnings.length === 1 ? "" : "s"}` : ""}. Hits and read arguments are in structuredContent.`,
+          args.asText,
         );
       } catch (error) {
         return refused(errorText(error));
@@ -1750,16 +1768,14 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       outputSchema: LibraryReadOutput,
       annotations: READ_ONLY,
     },
-    async ({ file, offset = 0, limit = 60_000 }) => {
+    async ({ file, offset = 0, limit = 60_000, asText }) => {
       try {
         const data = await runtime.runPromise(
           Effect.flatMap(LibraryService, (lib) => lib.readFile(file, offset, limit)),
         );
         const end = data.offset + data.text.length;
-        return reply(
-          data as unknown as Json,
-          `${data.file}: characters ${data.offset}–${end} of ${data.totalCharacters}${data.nextOffset === null ? ", complete" : `; continue at offset ${data.nextOffset}`}.`,
-        );
+        const line = `${data.file}: characters ${data.offset}–${end} of ${data.totalCharacters}${data.nextOffset === null ? ", complete" : `; continue at offset ${data.nextOffset}`}.`;
+        return asText ? reply(data as unknown as Json, line + "\n\n" + data.text) : readReply(data as unknown as Json, line);
       } catch (error) {
         return refused(errorText(error));
       }
@@ -1776,9 +1792,9 @@ export async function createDigServer(context: McpRequestContext, hooks: Service
       outputSchema: SourceInfoOutput,
       annotations: READ_ONLY,
     },
-    async ({ source }) => {
+    async ({ source, asText }) => {
       try {
-        return await runSourceInfo(runtime, source);
+        return await runSourceInfo(runtime, source, asText);
       } catch (error) {
         return refused(errorText(error));
       }

@@ -73,6 +73,8 @@ export interface ActionDefinition<S extends Schema.Top = Schema.Top> {
   readonly schema: S;
   /** Provider evidence only. Omitted billing means paid with unknown cost, never implicitly free. */
   readonly billing?: BillingPolicy<Schema.Schema.Type<S>>;
+  /** Result lookups whose returned cost belongs to the submission, including in older receipts. */
+  readonly isFreeResultRead?: (args: unknown) => boolean;
   /** Exclude display-only arguments from deduplication. Only free status reads may skip result reuse. */
   readonly requestIdentity?: (args: Schema.Schema.Type<S>) => {
     readonly args: Record<string, unknown>;
@@ -218,7 +220,7 @@ export function isUnpaidCall(action: AnyActionDefinition, args: unknown): boolea
   if (action.billing === "free") return true;
   if (!action.billing) return false;
   try {
-    return action.billing.noCharge?.(args) === true;
+    return action.isFreeResultRead?.(args) === true || action.billing.noCharge?.(args) === true;
   } catch {
     return false;
   }
@@ -328,14 +330,7 @@ export function executeAction<S extends Schema.Top>(
     const totals = new Map<string, number>();
     let observations = 0;
     let incomplete = false;
-    let billing = action.billing;
-    if (billing && billing !== "free") {
-      try {
-        if (billing.noCharge?.(args)) billing = "free";
-      } catch {
-        // Invalid args handled elsewhere; never assume free.
-      }
-    }
+    const billing = isUnpaidCall(action, args) ? "free" : action.billing;
 
     // A local validation failure is free. Missing responses after a dispatch are still unknown.
     let attempted = false;

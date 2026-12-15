@@ -24,6 +24,12 @@ export interface CostSummary {
   readonly freeCalls: number;
 }
 
+// The same DataForSEO action submits paid searches and collects free results. Counting
+// downloads as zero-price samples can suppress the approval prompt for the next submission.
+export function isPriceSample(tool: string, cost: Cost): cost is readonly CostAmount[] {
+  return cost !== null && (tool !== "dataforseo_request" || cost.length > 0);
+}
+
 function parseCost(value: unknown): Cost {
   if (!Array.isArray(value)) return null;
   const valid = value.every(

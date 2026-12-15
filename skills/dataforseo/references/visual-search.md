@@ -10,9 +10,9 @@ Check saved results and opt-in before spending. Start with the cleanest public p
 
 1. Follow the DataForSEO source method. Use `dataforseo_docs_index` with `search_by_image` and `dataforseo_docs_read` for the [submission](https://docs.dataforseo.com/v3/serp/google/search_by_image/task_post/) and [advanced result](https://docs.dataforseo.com/v3/serp/google/search_by_image/task_get/advanced/) paths in this session. Verify the documented fields and current billing before requesting. Use the same dig handle throughout.
 2. Use `dataforseo_request` to POST `serp/google/search_by_image/task_post`. Each approved asset gets a task with its public `image_url`, market and language. Keep a short neutral tag per asset when supported. Preserve each returned task ID and its source image. A batch can contain both accepted and failed tasks.
-3. A Dig job ID belongs to `job`. Once the provider accepts a task, use the provider's documented GET `serp/google/search_by_image/task_get/advanced/<id>` with that task ID. An accepted or pending task is not an empty search. Check task status, work on other evidence while waiting and retrieve the existing task when ready. Never resubmit to retrieve results. Report actual receipt costs and distinguish sandbox responses from evidence.
+3. A Dig job ID belongs to `job`. Once the provider accepts a task, use the provider's documented GET `serp/google/search_by_image/task_get/advanced/<id>` with that task ID. An accepted or pending task is not an empty search. Check task status, work on other evidence while waiting and retrieve the existing task when ready. Never resubmit to retrieve results. Report incremental receipt costs and distinguish sandbox responses from evidence.
 
-For a pending GET, follow the source method's ten-minute reuse guidance. A later authorized status read uses the same task ID. Never refresh the POST. If another read is outside scope, report the pending task and what remains unknown.
+Only the submission is billed for this route. The GET response repeats the task cost. For example, two image tasks at $0.0012 each produce a $0.0024 submission. Retrieving both tasks still leaves the total at $0.0024. If the task is pending, check the same task ID later without resubmitting. Keep a missing submission price unknown.
 
 ## Inspect the destinations
 

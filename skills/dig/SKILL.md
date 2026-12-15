@@ -37,6 +37,8 @@ Read the source method by name via `method` or the host's skill or prompt. Provi
 
 Use only enabled sources. If the user asks for one that is disabled or not ready, say so and name what is missing; enabling a source is the user's choice in Dig's settings, and credentials are set by the user outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Never ask for, print or copy a key, and never substitute another source silently. Use `library_search` to locate passages inside full saved reports/answers (or `file` for one report); inspect coverage/fallback warnings and then read full reports with `library_read`. Search scores are discovery aids, not truth. Before paying for fresh research, the `library` method (`method({ name: "library" })`) can show what earlier digs already found.
 
+If the host shows only a summary, repeat the free `library_*` read or `source_info` with `asText: true`. Use small pages, `compact: true` for `library_list` and a source filter for `source_info`. Read exact paths returned by Dig. Follow the continuation offsets. Do not guess paths, access the store directly or repeat a paid source call to recover missing text.
+
 ## Trace a product across markets
 
 For a cross-market listing comparison, supplier trace, suspected rebrand or request to compare delivered prices, read `method({name:"sourcing"})`. This is a workflow for the initiating thread. It coordinates ordinary commerce, China social and document methods. Never add `sourcing` to planned methods or use it as a report source. Use `commerce` alone for a single marketplace lookup.
