@@ -142,7 +142,7 @@ Ask naturally, for example “Use Dig to do a comprehensive investigation of who
 | Did the claim circulating on X hold up, change or reach a real release? | [X deep dive](skills/x-deep-dive/SKILL.md) | `$dig:x-deep-dive` |
 | What did the first search miss, and what evidence would change the answer? | [Deep research](skills/deep-research/SKILL.md) | `$dig:deep-research` |
 
-The workflows ask the host to split independent questions across researchers, follow promising leads into other records and give the decisive claims to a separate verifier. The original conversation checks the evidence and answers you. Ask for solo work to keep it in one conversation. If the host cannot delegate, the assistant checks the evidence itself and discloses that limit.
+The workflows ask the host to split independent questions across researchers and follow promising leads into other records. After discovery, a fresh verifier checks the proposed conclusions against the originals, including any decisive images it can inspect. Material corrections go back for another check. The original conversation checks the evidence and answers you. Ask for solo work to keep it in one conversation. If the host cannot delegate, the assistant checks the evidence itself and discloses that limit.
 
 A detailed investigation can use more time, tokens and provider calls. Existing source and spending choices still apply. Using a workflow does not enable sources, authorize paid reverse image search or start a provider's deep-research job. Quick lookups, ordinary comparisons and saved-only questions keep their scope.
 
@@ -169,6 +169,8 @@ To revisit evidence, start with `library_list({ compact: true })`. Use `library_
 - **Running cost.** Every result says what the call cost and what its dig has cost so far. For standard DataForSEO tasks, a price repeated on a free result read is counted once at submission. Existing totals are corrected when read. Archived originals, receipt logs and past written reports are unchanged.
 - **Spending caps.** `[spend]` supports independent per-dig caps without converting between units: `dig_ceiling_usd` (US dollars), `ask_above_usd` (ask before a paid call at or above its typical cost or unpriced), `max_credits`, `max_x_post_reads`, `max_x_account_reads`, and `max_unknown_calls`. A zero in the settings UI disables that limit or approval threshold. When a cap triggers, Dig asks whether to raise it for that dig or stop.
 - **No double charge.** `PaidHttp` never retries failed paid requests, and an atomic SQLite ledger deduplicates concurrent or recent (10-minute) identical calls unless `fresh: true` is explicitly passed.
+
+Price estimates for metered actions use the median of recorded charges in each unit. Free operations still count toward activity. With no priced calls yet, an enabled approval threshold prompts before the first paid request.
 
 When a dig has a spending ceiling, distinct paid calls in that dig wait for the prior charge to settle. Each new call checks recorded totals. An individual call can cross a threshold because the provider may disclose the cost only afterward.
 

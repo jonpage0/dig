@@ -29,7 +29,7 @@ Dig never repeats a paid request that got no response: its cost is recorded as u
 Optional per-dig spending controls under `[spend]` in `config.toml` (`settings` prefixes them with `spend_`; `0` or `null` disables a cap). Each unit is enforced independently and never converted across currencies or providers:
 
 - **`dig_ceiling_usd`**: US-dollar ceiling per dig. Before a paid call once the dig's recorded USD total reaches it, Dig asks whether to raise the ceiling for this dig or stop.
-- **`ask_above_usd`**: ask first before any paid call whose 90-day median USD cost in your library meets or exceeds this threshold, or which has no priced call yet.
+- **`ask_above_usd`**: ask first before any paid call whose 90-day median USD charge meets or exceeds this threshold, or which has no priced call yet. Free calls and local input errors do not provide a price for a paid request.
 - **`max_credits`**: per-dig cap on provider credits (Firecrawl, ScrapeCreators, Scrape.do, OpenAlex credits).
 - **`max_x_post_reads`** and **`max_x_account_reads`**: per-dig caps on X API post and account reads.
 - **`max_unknown_calls`**: per-dig cap on paid calls whose provider reports no per-call amount (`cost: null`).

@@ -211,6 +211,7 @@ export const SOURCE_GUIDES: Record<string, SourceGuideEntry> = {
   },
   dataforseo: {
     tasks: [
+      "Find listings from a public catalog photo with Google reverse image search.",
       "Research SERPs, keywords, rankings, backlinks and local businesses.",
       "Track search interest with Google Trends, see the ads a company runs on Google, and read app-store or Trustpilot reviews.",
       "Use the AI visibility method to compare brand mentions, citations and historical observations.",

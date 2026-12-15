@@ -5,7 +5,7 @@ description: Investigate a claim or changing conversation on X in depth. Use for
 
 # X deep dive
 
-Use this in the initiating conversation. Read `method({name:"deep-research"})` once. **Use parallel subagents for independent research and a separate verifier subagent** as described there. Keep the original question, evidence dates, source limits and read budget. Do not repeat the same search across agents.
+Use this in the initiating conversation. Follow `method({name:"deep-research"})` once. **Use parallel research subagents, then a fresh verifier subagent after tracing the claim and its corrections.** Keep the original question, evidence dates, source limits and read budget. Do not repeat the same search across agents.
 
 ## Choose the smallest investigation that answers the question
 
@@ -21,7 +21,7 @@ Check `library_x_posts` before another paid read. A maintainer might answer “n
 
 Lead with the X API. Use `x_post` for missing, disputed or incomplete originals and `x_images` for relevant photos. Reserve Grok `xsearch` for semantic discovery or specific video evidence within scope. A transcript establishes words, while a visible demonstration requires inspection of the media. Do not collect bulk media by default.
 
-When a screenshot is decisive, arrange for the initiating conversation to see the image. The `x_images` receipt preserves the URL and retrieval metadata. The image itself reaches only the caller. Share the actual image with the verifier through an authorized host channel when available. Say who saw it and which conclusions rely only on a worker's observation or a model's description of a video.
+When a screenshot is decisive, have the parent call `x_images` on the exact public media link from the researcher, or share the worker's returned image directly. Inspect each image block and preserve its position among successfully returned pictures. The receipt contains a URL and retrieval metadata only. Share the image with the verifier through an authorized attachment or accessible local file. Say who saw it and which conclusions rely only on a worker's observation or a model's description of a video.
 
 ## Follow the claim beyond the post
 
@@ -33,4 +33,4 @@ For a demo citing research, follow the video ID to the relevant timestamp, the c
 
 Build a dated sequence of statements, artifacts, independent observations and corrections. Look for what changed in the underlying evidence when someone's view changed. Check the effects on the actual people, services or products in the user's question. For performance claims, give the baseline and conditions. For prevalence, name the sample and separate independent accounts from retellings, sponsored posts and automated copies.
 
-Have the verifier try to disprove the strongest claim using original posts in context, linked artifacts, later corrections and competing explanations. A release thread can make an implementation discoverable. It cannot by itself prove that the implementation works. Report what is supported, what remains open and which evidence could change the answer.
+Give the verifier the precise headline you intend to use and its scope. Ask them to test it against original posts in context, decisive media, linked artifacts, later corrections and competing explanations. A release thread can make an implementation discoverable. It cannot by itself prove that the implementation works. Report what is supported, what remains open and which evidence could change the answer.

@@ -2,6 +2,13 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.6.2 — 2026-12-15
+
+- Deep investigations now finish discovery and follow-up before a fresh verifier checks the proposed conclusions. A material correction goes back for another check. Researchers share the actual pictures needed to verify visual claims when the host supports it.
+- Equivalent DataForSEO requests share one job even when callers spell the endpoint differently or omit defaults. A free Google image queue check can run at the spending ceiling.
+- Free lookups and local input errors no longer lower the estimated price of a paid call. Statistics and approval prompts use the same price calculation. Saved receipts, totals and spending settings are unchanged.
+- An unusually long link no longer hides later visual matches. The preview flags omitted URLs and blocks without usable destinations.
+
 ## 2.6.1 — 2026-12-15
 
 - Count DataForSEO Standard task fees once. Free result reads can retrieve a pending task at the spending ceiling and no longer lower the typical price used for paid approvals. Existing library totals and spending checks are corrected on read without modifying saved files.

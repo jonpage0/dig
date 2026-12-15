@@ -1,4 +1,4 @@
-import { costSummary, isPriceSample, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "../core/cost.ts";
+import { costSummary, median, priceHistory, type CostAmount, type CostSummary, type ReceiptCost } from "../core/cost.ts";
 
 const DAY_MS = 86_400_000;
 const MAX_DAILY_COLUMNS = 62;
@@ -174,16 +174,10 @@ export function usageOf(
   };
 }
 
-const median = (values: readonly number[]): number | null => {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
-
 export function toolHistory(
   calls: readonly UsageCall[],
   { days = 90, now = Date.now() }: { readonly days?: number; readonly now?: number } = {},
+  freeActions?: ReadonlySet<string>,
 ): ToolHistoryRow[] {
   const start = now - days * DAY_MS;
   const tools = new Map<string, Array<{ readonly call: UsageCall; readonly time: number }>>();
@@ -206,28 +200,8 @@ export function toolHistory(
   return [...tools]
     .map(([tool, list]) => {
       list.sort((a, b) => b.time - a.time);
-      const priced: Array<readonly CostAmount[]> = [];
-      let known = 0;
-      let freeCalls = 0;
-      for (const { call } of list) {
-        try {
-          const parsed = receiptCost(call).cost;
-          if (parsed !== null) {
-            known++;
-            if (!parsed.length) freeCalls++;
-          }
-          if (isPriceSample(tool, parsed)) priced.push(parsed);
-        } catch {
-          // ignore malformed cost
-        }
-      }
-      const units = [...new Set(priced.flat().map(({ unit }) => unit))].sort();
-      const typical: CostAmount[] = units
-        .map((unit) => ({
-          amount: median(priced.map((cost) => cost.find((e) => e.unit === unit)?.amount ?? 0)) ?? 0,
-          unit,
-        }))
-        .filter(({ amount }) => amount > 0);
+      const receipts = list.map(({ call }) => call);
+      const { freeCalls, unknownCalls } = costSummary(receipts);
       const failed = list.filter(({ call }) => call.status === "failed").length;
       const msValues = list
         .map(({ call }) => call.ms)
@@ -239,9 +213,8 @@ export function toolHistory(
         failed,
         failureRate: failed / list.length,
         medianMs: median(msValues),
-        typicalCost: priced.length ? typical : null,
-        pricedCalls: priced.length,
-        unknownCalls: list.length - known,
+        ...priceHistory(receipts, freeActions?.has(tool)),
+        unknownCalls,
         freeCalls,
         lastAt: list[0].call.at ?? "",
       };

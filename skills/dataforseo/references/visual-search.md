@@ -16,7 +16,7 @@ Only the submission is billed for this route. The GET response repeats the task 
 
 ## Inspect the destinations
 
-Dig lists visual-match destination URLs with their original positions before the task preview. The list is grouped by task, result and block. Missing page links leave gaps in numbering. A long list can be clipped independently of the JSON preview. Keep provenance with the URL when handing it off.
+Dig lists visual-match destinations with their original positions before the task preview, grouped by task, result and block. Missing page links leave gaps. A long URL can be abbreviated and a long index can be clipped independently of the JSON preview. Recover exact URLs from the original. Keep provenance with the URL when handing it off. The initiating conversation needs the actual catalog images to verify a visual claim.
 
 Inspect every returned visual-match destination, including those beyond the opening cards. For each result, read the `images` blocks inside `items` and their nested `items`. The inner `url` is the destination page. The inner `image_url` is a preview. Also inspect distinct organic entries. If the tool preview is incomplete, follow the receipt's `rawFile` with `library_read` through the last page, then use `responses[].body.tasks[].result[]`. Report any coverage gap if the original is unavailable.
 

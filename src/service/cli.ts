@@ -29,6 +29,7 @@ import { ConfigService, stateDirectory, tempDirectory } from "../core/config.ts"
 import { costSummary } from "../core/cost.ts";
 import { errorMessage } from "../core/errors.ts";
 import { LibraryService, filterLibrary } from "../core/library.ts";
+import { freeActionNames } from "../core/plugin.ts";
 import { bootDigRuntime } from "../core/runtime.ts";
 import { SearchService, type SearchMode } from "../core/search.ts";
 import { SETUP_PRESETS } from "../core/setup.ts";
@@ -705,7 +706,7 @@ const statsCmd = Command.make(
           const usage = usageOf(data, { days, now });
           const allCalls = [...data.items.flatMap((i) => i.calls), ...data.live];
           const historyDays = days > 0 ? days : Math.max(1, Math.ceil(now / 86_400_000));
-          const tools = toolHistory(allCalls, { days: historyDays, now });
+          const tools = toolHistory(allCalls, { days: historyDays, now }, freeActionNames(SOURCES));
 
           if (json) {
             console.log(

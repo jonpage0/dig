@@ -10,8 +10,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import { FreeHttp, PaidHttp, makeFreeClient, makePaidClient } from "../core/http.ts";
 import { bootDigRuntime } from "../core/runtime.ts";
+import { ConfigService } from "../core/config.ts";
 import { LibraryService } from "../core/library.ts";
 import { ExecutionService } from "../core/workflow.ts";
+import { freeActionNames } from "../core/plugin.ts";
 import { readCompleteFile, searchLibrary } from "../frontend/api/client.ts";
 import { toolHistory } from "../ui/usage.ts";
 import { ACCOUNTS, SOURCES } from "../sources/index.ts";
@@ -40,7 +42,13 @@ test("research discovery, paid admission and evidence readback over the local se
   const taskPath = "serp/google/search_by_image";
   const reads: string[] = [];
   const streams: string[] = [];
+  const picture = await readFile(join(process.cwd(), "assets", "icon.png"));
   const provider = HttpClient.make((request) => Effect.gen(function* () {
+    if (new URL(request.url).hostname === "pbs.twimg.com") {
+      return HttpClientResponse.fromWeb(request, new Response(new Uint8Array(picture), {
+        headers: { "content-type": "image/png" },
+      }));
+    }
     if (new URL(request.url).hostname === "api.dataforseo.com") {
       reads.push(request.method);
       const status_code = request.method === "POST" ? 20100 : reads.length === 2 ? 40602 : 20000;
@@ -162,6 +170,32 @@ test("research discovery, paid admission and evidence readback over the local se
       assert.match(await grok({ recoverResponseId: "resp_sample" }), /running/);
       assert.match(await grok({ recoverResponseId: "resp_sample" }), /Found a release/);
       assert.deepEqual(streams, ["POST", "GET", "GET"]);
+      await runtime.runPromise(Effect.gen(function* () {
+        const lib = yield* LibraryService;
+        const study = yield* lib.resolveHandle(research);
+        const history = (yield* lib.toolHistory()).find(row => row.tool === "xsearch")!;
+        const cli = toolHistory(yield* lib.readDigCalls(study))[0];
+        assert.equal(history.pricedCalls, 1);
+        assert.equal(cli.freeCalls, 2);
+        assert.deepEqual(cli.typicalCost, history.typicalCost);
+        assert.equal(cli.pricedCalls, 1);
+        assert.ok((history.typicalCost?.[0]?.amount ?? 0) > 0);
+      }));
+    });
+    await t.test("X photos reach MCP as pixels, while the original keeps only a note", async () => {
+      const study = await start("Direct image read");
+      const result = await client.callTool({ name: "x", arguments: {
+        dig: study, action: "x_images", args: { images: ["https://pbs.twimg.com/media/photo.png"] },
+      } });
+      assert.ok(!result.isError);
+      assert.equal(result.structuredContent, undefined);
+      const images = (result.content as { type: string; mimeType?: string; data?: string }[]).filter(c => c.type === "image");
+      assert.deepEqual(images, [{ type: "image", mimeType: "image/png", data: picture.toString("base64") }]);
+      const page = await call("library_receipts", { dig: study }) as { calls: Array<{ rawFile: string; cost: unknown }> };
+      assert.deepEqual(page.calls[0].cost, []);
+      const original = await call("library_read", { file: page.calls[0].rawFile });
+      assert.match(String(original.text), /picture not retained/);
+      assert.ok(!String(original.text).includes(picture.toString("base64").slice(0, 100)));
     });
     const first = await save("Obsoleteexample");
     const latest = await save("Currentexample", "exa.md");
@@ -332,6 +366,69 @@ test("research discovery, paid admission and evidence readback over the local se
       }));
     });
 
+    await t.test("equivalent paid submissions share a single dispatch, including concurrent aliases", async () => {
+      const study = await start("Task identity");
+      const invoke = (args: Record<string, unknown>) => client.callTool({
+        name: "dataforseo", arguments: { dig: study, action: "dataforseo_request", args },
+      });
+      const post = { path: taskPath + "/task_post", tasks: [{ image_url: "https://example.com/1.jpg" }] };
+      const before = reads.length;
+      const results = await Promise.all([
+        invoke(post),
+        invoke({ ...post, path: "/v3/" + post.path + "/", method: "POST" }),
+      ]);
+      for (const r of results) assert.ok(!r.isError, JSON.stringify(r.content));
+      const reused = await invoke({ ...post, path: "https://api.dataforseo.com/v3/" + post.path, sandbox: false });
+      assert.match(JSON.stringify(reused.content), /identical call/);
+      assert.equal((await invoke({ ...post, tasks: [{ image_url: "https://example.com/2.jpg" }] })).isError, true);
+      assert.deepEqual(reads.slice(before), ["POST"]);
+      assert.equal((await call("library_receipts", { dig: study })).total, 1);
+      const ready = { path: taskPath + "/tasks_ready" };
+      for (const args of [ready, { ...ready, method: "GET" }]) {
+        assert.match(JSON.stringify((await invoke(args)).content), /cost: free/);
+      }
+      assert.deepEqual(reads.slice(before), ["POST", "GET", "GET"]);
+      assert.equal((await invoke({ ...ready, tasks: [{}] })).isError, true);
+      assert.equal((await invoke({ path: "another/tasks_ready" })).isError, true);
+    });
+
+    await t.test("free searches cannot set the price of a metered paper search", async () => {
+      const handle = await start("Paper price samples");
+      await runtime.runPromise(Effect.gen(function* () {
+        const lib = yield* LibraryService;
+        const exec = yield* ExecutionService;
+        const cfg = yield* (yield* ConfigService).load();
+        const dig = yield* lib.resolveHandle(handle);
+        const tool = "papers_multi_search";
+        const check = () => exec.checkSpendGate({
+          config: { ...cfg, spend: { ...cfg.spend, ask_above_usd: 0.001 } },
+          dig, actionName: tool, sourceLabel: "Papers", args: { sources: ["openalex"], query: "cost" },
+        });
+        for (const source of ["arxiv", "crossref", "openalex"]) {
+          yield* lib.recordCall({
+            dig, tool, source: "papers", args: { sources: [source], query: "sample" },
+            at: new Date().toISOString(), status: "success", ms: 1, responses: [],
+            cost: source === "openalex" ? [{ amount: 0.001, unit: "USD" }] : [],
+          });
+          assert.equal((yield* check()).allow, false);
+        }
+        const history = (yield* lib.toolHistory()).find(row => row.tool === tool)!;
+        const reads = yield* lib.readDigCalls(dig);
+        const cli = toolHistory(reads)[0];
+        assert.equal(history.pricedCalls, 1);
+        assert.deepEqual(history.typicalCost, [{ unit: "USD", amount: 0.001 }]);
+        assert.deepEqual(cli.typicalCost, history.typicalCost);
+        assert.equal(cli.freeCalls, 2);
+        assert.equal(cli.unknownCalls, 0);
+        const local = { ...reads[0], source: "exa", tool: "exa_search", attempts: 0, status: "failed", cost: [] };
+        const [estimate] = toolHistory([local, local, { ...reads[2], source: "exa", tool: "exa_search" }]);
+        assert.equal(estimate.pricedCalls, 1);
+        assert.equal(estimate.failed, 2);
+        const [free] = toolHistory([{ ...reads[0], tool: "x_images" }], {}, freeActionNames(SOURCES));
+        assert.deepEqual(free.typicalCost, []);
+      }));
+    });
+
     await t.test("legacy task cost echoes are corrected in lists and spend without changing the receipt log", async () => {
       const study = await start("Historical task receipts");
       const read = { path: `/v3/${taskPath}/task_get/advanced/${taskId}`, method: "GET" };
@@ -346,8 +443,16 @@ test("research discovery, paid admission and evidence readback over the local se
         id: "historical-" + n, source: "dataforseo", tool: "dataforseo_request", at: new Date().toISOString(),
         status: "success", ms: 1, dig: study.split("/")[1], args, cost: [{ unit: "USD", amount }],
       })).join("\n") + "\n";
+      const historyUsd = async () => {
+        const catalog = await call("source_info", { source: "dataforseo" }) as {
+          sources: Array<{ history: Array<{ tool: string; totalCost: { byUnit: Record<string, number> } }> }>;
+        };
+        return catalog.sources[0].history.find(row => row.tool === "dataforseo_request")?.totalCost.byUnit.USD ?? 0;
+      };
+      const before = await historyUsd();
       await writeFile(log, original);
       const expected = { byUnit: { USD: 0.0048 + 0.0012 }, freeCalls: 2, unknownCalls: 0 };
+      assert.ok(Math.abs(await historyUsd() - before - expected.byUnit.USD) < 1e-10);
       assert.deepEqual((await call("library_detail", { dig: study })).cost, expected);
       assert.deepEqual((await call("library_detail", { dig: study })).cost, expected);
       const billed = await call("library_receipts", { dig: study }) as { calls: {cost: unknown}[] };

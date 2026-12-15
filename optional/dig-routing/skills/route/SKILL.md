@@ -21,7 +21,7 @@ Send the user's question, purpose, relevant context, supplied links, requested s
 
 > Use Dig's tools on this computer. Read Dig's `dig` method (`method({ name: "dig" })`) for research or its `library` method for lookup. Check `source_info` for enabled sources and prerequisites. Give `dig_start` the actual absolute project directory of this local task, or the user's explicitly mapped local project; never a cloud path or Dig's own program folder. Preserve the user's source and spending choices. Read relied-on reports completely and check load-bearing claims against retained originals as Dig's method requires. Return the answer, source citations, saved-report references and the dig handle, plus material limits and incomplete work. A filename alone is not the result.
 
-For lookup-only requests, use the existing library without starting new provider calls. A request to research does not authorize enabling disabled sources, new credentials, deep-research jobs, or other scope expansions. Do not send private context to a provider unless it is necessary and within the user's request.
+For lookup-only requests, use the existing library without starting new provider calls. Dig's deep-research workflow coordinates the investigation. A request to research does not authorize enabling disabled sources, new credentials, paid provider research jobs or other scope expansions. Do not send private context to a provider unless it is necessary and within the user's request.
 
 ## Deliver to the requesting conversation
 

@@ -5,7 +5,7 @@ description: Investigate a product’s maker and the market behind it. Use for d
 
 # Commerce deep dive
 
-Use this in the initiating conversation for a product or market investigation. Read `method({name:"deep-research"})` for the shared research and verification steps and `method({name:"sourcing"})` for listing, variant and delivered-cost checks. Load each once. Use **parallel subagents for independent research and a separate verifier subagent** under those instructions. Keep the same dig handle, privacy rules and budget. No orders, carts, logins, seller contact or image uploads.
+Use this in the initiating conversation. Follow `method({name:"deep-research"})` for the shared sequence and `method({name:"sourcing"})` for listing, variant and delivered-cost checks. Load each once. **Use parallel research subagents, then a fresh verifier subagent after follow-up and provisional ranking.** Keep the same dig handle, privacy rules and budget. No orders, carts, logins, seller contact or image uploads.
 
 ## Preserve the buyer's question
 
@@ -41,6 +41,6 @@ Use the `sourcing` method’s `references/china.md` and `references/cost.md` whe
 
 ## Before naming a winner
 
-Have the verifier inspect the decisive originals, check the link to the manufacturer, challenge the best competing explanation and recompute the exact variant's whole-order cost. Check currency, tax basis, freight, duty, minimum orders and whether the dealer will ship. Give a break-even amount when a cost is missing. Separate a quote, a modeled estimate and an advertised starting price.
+Give the verifier the proposed supplier attribution, qualifying offers, exclusions and calculations alongside the decisive originals. Include actual images for claims about appearance or fit. Ask what still holds if another factory supplied the brand. Have the verifier recompute the exact variant's whole-order cost. Check currency, tax basis, freight, duty, minimum orders and whether the dealer will ship. Give a break-even amount when a cost is missing. Separate a quote, a modeled estimate and an advertised starting price.
 
 Show the products side by side when appearance or fit matters and the client supports it. Label the variant, view and source. Distinguish a different finish shown for shape. Explain what is visible and what the photo cannot establish. Rank only qualifying options. Keep the best unresolved lead, strongest discrepancy and the specific missing proof visible even when a different product wins.

@@ -9,7 +9,7 @@ You are the thread that owns the question, and you are its consumer. You choose 
 
 ## Choose the depth from the user's request
 
-For a deep dive, comprehensive or exhaustive investigation, or a request to go beyond a stalled search, **use parallel subagents for independent lines of research and a separate verifier subagent** when allowed. Read the matching workflow before selecting sources.
+For a deep dive, comprehensive or exhaustive investigation, or a request to go beyond a stalled search, **use parallel research subagents, follow up on discoveries, then give the proposed conclusions and originals to a fresh verifier subagent** when allowed. Read the matching workflow before selecting sources.
 
 - Products, suppliers, seller reputation or buying routes → `method({name:"commerce-deep-dive"})`.
 - A claim or changing conversation on X → `method({name:"x-deep-dive"})`.
@@ -38,6 +38,12 @@ Read the source method by name via `method` or the host's skill or prompt. Provi
 Use only enabled sources. If the user asks for one that is disabled or not ready, say so and name what is missing; enabling a source is the user's choice in Dig's settings, and credentials are set by the user outside the chat, on the page the `keys` tool opens or in Dig's `keys.env`. Never ask for, print or copy a key, and never substitute another source silently. Use `library_search` to locate passages inside full saved reports/answers (or `file` for one report); inspect coverage/fallback warnings and then read full reports with `library_read`. Search scores are discovery aids, not truth. Before paying for fresh research, the `library` method (`method({ name: "library" })`) can show what earlier digs already found.
 
 If the host shows only a summary, repeat the free `library_*` read or `source_info` with `asText: true`. Use small pages, `compact: true` for `library_list` and a source filter for `source_info`. Read exact paths returned by Dig. Follow the continuation offsets. Do not guess paths, access the store directly or repeat a paid source call to recover missing text.
+
+## Give the model the picture
+
+When a visual detail matters, get the actual image into the receiving model's context. In a code-mode client emit each returned MCP `image` block with the host's image function. Printing the text or serializing the result loses the visual evidence. For X use `x_images` with the exact media URLs. For public catalog photos follow the listing checks in `method({name:"sourcing",file:"references/listings.md"})`. A reverse image search returns leads, not a visual inspection.
+
+Arrange the handoff while the source is open. Share the same pixels as a host attachment or an accessible local image with the parent and verifier when authorized. Open the file with the host's image viewer. Preserve the source URL, receipt, position and variant. Keep temporary images private and outside the library. Do not upload a private image, repeat a paid search or assume another conversation received the same media. If only a link or a worker's description came through, say who saw the picture and leave unseen details unverified.
 
 ## Trace a product across markets
 
@@ -88,7 +94,7 @@ When the goal is to improve how a website gets found or compare its opportunitie
 3. Use that handle for every assignment, provider call and `research_save`. A source's standalone direction to start a dig applies only if no handle exists yet. Its single-source restriction applies during that assignment. After saving, the parent resumes the investigation on the same handle.
 4. A single source can suffice. Read its method and run it inline or give an ordinary worker the full assignment below. Follow the deep workflow when selected. Run independent work together. For dependent checks, first read the earlier report and originals, then pass the identifiers and outstanding question to the next researcher. Avoid duplicate paid searches.
 5. Respect user and host model choices. Use each method's `workerDefault` as guidance. Prefer the user's configured suggestion where available. Otherwise choose an available authorized model and suitable effort. Report meaningful substitutions. Dig does not isolate worker tools or require generated agent profiles.
-6. Wait for all workers. A slow response or pending approval is not a failure. Wait for completion, explicit failure or cancellation.
+6. Wait for all workers. A slow response or pending approval is not a failure. Wait for completion, explicit failure or cancellation. In a deep investigation, finish material follow-ups before assigning final verification. Recheck any conclusion that changes afterward.
 
 ### Wave 2: Follow load-bearing leads across sources
 

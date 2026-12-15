@@ -5,12 +5,12 @@ import { Context, Effect, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ANSWER_STATUSES, digWord, type AnswerStatus } from "../status.ts";
 import { ConfigService, type DigConfig } from "./config.ts";
-import { costSummary, isPriceSample, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "./cost.ts";
+import { costSummary, median, priceHistory, receiptCost, type CostAmount, type CostSummary, type ReceiptCost } from "./cost.ts";
 import { LibraryError, RefusalError } from "./errors.ts";
 import { archiveChanges, type ArchiveChange } from "./library-inventory.ts";
 import { frontMatter, reportParts } from "./markdown.ts";
 import type { RetainedResponse } from "./http.ts";
-import type { SourcePlugin } from "./plugin.ts";
+import { freeActionNames, type SourcePlugin } from "./plugin.ts";
 import { ProgressHub } from "./progress.ts";
 import { knownSecrets, redactRecord, redactValue, SECRET_NAME_PATTERN } from "./secrets.ts";
 
@@ -446,13 +446,6 @@ function displayTitle(
   return label[0].toUpperCase() + label.slice(1);
 }
 
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
 export interface LibraryServiceShape {
   readonly resolveHandle: (handle: unknown) => Effect.Effect<ResolvedDig, RefusalError>;
   readonly readFile: (
@@ -501,7 +494,7 @@ export interface LibraryServiceShape {
   readonly listLibrary: (options?: ListingOptions) => Effect.Effect<LibraryListing, LibraryError>;
   readonly readDigCalls: (dig: ResolvedDig) => Effect.Effect<readonly Receipt[], LibraryError>;
   readonly digSpend: (dig: ResolvedDig) => Effect.Effect<CostSummary & { readonly calls: number }, LibraryError>;
-  readonly toolHistory: (days?: number) => Effect.Effect<readonly ToolHistoryRow[], LibraryError>;
+  readonly toolHistory: (days?: number, afterListing?: boolean) => Effect.Effect<readonly ToolHistoryRow[], LibraryError>;
 }
 
 export class LibraryService extends Context.Service<LibraryService, LibraryServiceShape>()("dig/LibraryService") {}
@@ -510,6 +503,7 @@ export function makeLibraryLayer(
   plugins: readonly SourcePlugin[],
 ): Layer.Layer<LibraryService, never, ConfigService | SqlClient.SqlClient | ProgressHub> {
   const sourceLabels = new Map(plugins.map((p) => [p.id, p.label]));
+  const freeActions = freeActionNames(plugins);
   const freeResultReads = new Map(plugins.flatMap((source) =>
     source.actions.flatMap((action) => action.isFreeResultRead
       ? [[action.name, { source: source.id, matches: action.isFreeResultRead }] as const]
@@ -1020,17 +1014,15 @@ export function makeLibraryLayer(
       const digSpend = (dig: ResolvedDig): Effect.Effect<CostSummary & { readonly calls: number }, LibraryError> =>
         Effect.map(readDigCalls(dig), (calls) => ({ calls: calls.length, ...costSummary(calls) }));
 
-      const toolHistory = (days = 90): Effect.Effect<readonly ToolHistoryRow[], LibraryError> =>
+      const toolHistory = (days = 90, afterListing = false): Effect.Effect<readonly ToolHistoryRow[], LibraryError> =>
         Effect.gen(function* () {
-          const counts = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM library_digs`.pipe(
-            Effect.orElseSucceed(() => [{ n: 0 }]),
-          );
-          if (Number(counts[0]?.n ?? 0) === 0) {
-            yield* syncIndex();
-          }
-          const cutoff = new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+          // An external receipt import can change the price used for the next approval.
+          // A library snapshot already reconciled the same inventory in listLibrary.
+          if (!afterListing) yield* syncIndex();
+          const now = Date.now();
+          const cutoff = new Date(now - days * 24 * 60 * 60_000).toISOString();
           const rows = yield* sql<Record<string, unknown>>`
-            SELECT * FROM library_calls WHERE at >= ${cutoff} ORDER BY at DESC
+            SELECT * FROM library_calls WHERE at >= ${cutoff} AND at <= ${new Date(now).toISOString()} ORDER BY at DESC
           `.pipe(Effect.mapError((e) => new LibraryError({ message: "Failed to query tool history", cause: e })));
 
           const byTool = new Map<string, Receipt[]>();
@@ -1044,25 +1036,12 @@ export function makeLibraryLayer(
 
           const out: ToolHistoryRow[] = [];
           for (const [tool, receipts] of byTool) {
-            // A rejected input is a failed attempt, but supplies no provider price sample.
-            const priced = receipts.filter((r) => isPriceSample(tool, r.cost) &&
-              !(r.status === "failed" && !r.attempts && r.cost.length === 0));
-            const units = [...new Set(priced.flatMap((r) => (r.cost ?? []).map((a) => a.unit)))].sort();
-            const typicalCost: CostAmount[] | null = priced.length
-              ? units
-                  .map((unit) => ({
-                    unit,
-                    amount: median(priced.map((r) => (r.cost ?? []).find((a) => a.unit === unit)?.amount ?? 0)) ?? 0,
-                  }))
-                  .filter(({ amount }) => amount > 0)
-              : null;
             out.push({
               tool,
               calls: receipts.length,
-              pricedCalls: priced.length,
+              ...priceHistory(receipts, freeActions.has(tool)),
               failedCalls: receipts.filter((r) => ["failed", "cancelled"].includes(r.status)).length,
               medianMs: median(receipts.map((r) => r.ms).filter((m) => Number.isFinite(m) && m >= 0)),
-              typicalCost,
               totalCost: costSummary(receipts),
             });
           }

@@ -5,7 +5,7 @@ description: Read supplied X posts, articles and media exactly. Trace replies, c
 
 # X post
 
-For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents and a separate verifier subagent when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
+For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents followed by a fresh verifier for the proposed conclusions when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
 
 Use this method when the question starts from particular X posts: a link the user supplied, a post another report cited, or a post the parent needs understood in full. It reads each post exactly and reports what surrounds it: who wrote it, how far it went, how people reacted, where its claim started and what is still unclear.
 

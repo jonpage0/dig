@@ -24,10 +24,44 @@ export interface CostSummary {
   readonly freeCalls: number;
 }
 
-// The same DataForSEO action submits paid searches and collects free results. Counting
-// downloads as zero-price samples can suppress the approval prompt for the next submission.
-export function isPriceSample(tool: string, cost: Cost): cost is readonly CostAmount[] {
-  return cost !== null && (tool !== "dataforseo_request" || cost.length > 0);
+export function median(values: readonly number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+// A free recovery, sandbox or connector is not a price for the next paid request.
+// Keep all calls in totals. Use only observed charges in each unit for a metered action.
+export function priceHistory(
+  calls: readonly (ReceiptCost & Partial<Pick<import("./library.ts").Receipt, "status" | "attempts">>)[],
+  alwaysFree = false,
+) {
+  const prices = new Map<string, number[]>();
+  let pricedCalls = 0;
+  for (const call of calls) {
+    let cost: Cost;
+    try {
+      cost = receiptCost(call).cost;
+    } catch {
+      continue;
+    }
+    if (!cost) continue;
+    if (!cost.length) {
+      if (!alwaysFree) continue;
+      if (call.status === "failed" && !call.attempts) continue;
+    }
+    pricedCalls++;
+    for (const { unit, amount } of cost) {
+      const samples = prices.get(unit) ?? [];
+      samples.push(amount);
+      prices.set(unit, samples);
+    }
+  }
+  const typicalCost = pricedCalls
+    ? [...prices].sort(([a], [b]) => a.localeCompare(b)).map(([unit, amounts]) => ({ unit, amount: median(amounts)! }))
+    : null;
+  return { pricedCalls, typicalCost };
 }
 
 function parseCost(value: unknown): Cost {

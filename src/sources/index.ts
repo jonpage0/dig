@@ -252,7 +252,7 @@ export const ACCOUNTS: readonly ProviderAccount[] = [
     signup: "https://app.dataforseo.com/api-access",
     keys: ["DATAFORSEO_USERNAME", "DATAFORSEO_PASSWORD"],
     billing:
-      "Prepaid; US dollars per request, which Dig records. Use the API login and API password from the API Access page, not your dashboard password.",
+      "Prepaid in US dollars. Standard tasks charge at submission. Their result lookups are free. Use the API login and API password from the API Access page, not your dashboard password.",
   },
   {
     id: "elorian",

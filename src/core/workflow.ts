@@ -1149,7 +1149,7 @@ export function makeExecutionLayer(
               const costDesc =
                 typical === null
                   ? "This library has no priced call of it yet, so its cost is unknown."
-                  : `Its calls have typically cost ${formatUsd(typical)} (median of ${plural(row!.pricedCalls, "priced call")} in the last 90 days), at or above $${spend.ask_above_usd}.`;
+                  : `Its median recorded USD charge in the last 90 days is ${formatUsd(typical)}, at or above $${spend.ask_above_usd}.`;
               return {
                 allow: false as const,
                 question: {

@@ -5,7 +5,7 @@ description: Research Amazon, AliExpress, Taobao, Tmall, 1688, JD and Xianyu. Fi
 
 # Commerce research
 
-If you are the initiating conversation and the user requests a deep or comprehensive product investigation, first read `method({name:"commerce-deep-dive"})`. As the parent, use parallel research subagents and a separate verifier subagent when allowed. The steps below apply only to the Commerce portion. A worker stays on this source and returns cross-market leads to the parent.
+If you are the initiating conversation and the user requests a deep or comprehensive product investigation, first read `method({name:"commerce-deep-dive"})`. As the parent, use parallel research subagents followed by a fresh verifier for the proposed conclusions when allowed. The steps below apply only to the Commerce portion. A worker stays on this source and returns cross-market leads to the parent.
 
 Use the `commerce` source for marketplace research and supplier discovery. Stay read-only. Never create carts or orders, contact sellers, log in or transmit private images.
 
@@ -48,6 +48,8 @@ Call `source_info` before the first provider call. If this source is disabled, s
 Scrape.do supplies current-state Amazon snapshots; each successful request costs one Scrape.do credit, a product lookup is two requests (three when resolving a GTIN), and failed deal, chart, or seller requests are documented as not charged. A request that got no complete response is never sent again and may still have been charged, so its cost is unknown, as the error says. ZIP-level marketplaces are localized to a fixed example ZIP; country-level marketplaces such as amazon.com.mx receive no ZIP localization, and every result states which applies. Nexscope supplies retrospective events for price, Buy Box, rank, seller count, rating, review count, and monthly sold, and sampled review text. Nexscope is not an official daily Amazon feed: its timestamps have no timezone, missing `-1` values are omitted, marketplace or sales signals can be estimates, and its review list is a per-star sample rather than the complete review history. Cost is recorded in the call's receipt and given on the first line of the call's result.
 
 For sourcing assignments, check the buyer's requirements against the selected variant and the parts they apply to. Report what each source supports, leaves unresolved or contradicts. A shared photo, matching dimensions or a finish name alone cannot establish construction. For component examples read `method({name:"sourcing",file:"references/listings.md"})`.
+
+For visual evidence, open the supplied image or shared local file with the host's image viewer. For catalog links return the exact URL, variant and view to the parent for inspection as described in `method({name:"sourcing",file:"references/listings.md"})`. Never infer what is visible from a link or search result rank.
 
 ## Resolve a marketplace listing
 

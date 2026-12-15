@@ -13,6 +13,12 @@ Use `method({name:"commerce"})` for commerce calls. Omit tracking or referral pa
 
 Dig's eBay and international Alibaba.com routes use public documents. They provide no direct inventory or personalized checkout access. Inspect extraction status, cache age and identity before citing. A search result is a discovery lead. When extraction fails, try the exact item number in an approved public search or use a supplied screenshot, model or title. Name the coverage gap. Keep outside evidence distinct from Dig receipts. If enabled and approved, Firecrawl is another explicit page reader. Never silently substitute one paid provider for another.
 
+## Inspect a photograph or drawing
+
+For each decisive detail pair the exact SKU and view with the source URL and receipt. Use the host's image viewer on the supplied attachment or on the actual public catalog asset. If it needs a file, the parent can fetch that exact public HTTPS image into a private temporary folder and share the absolute path with workers on the same machine. Use a direct image from the listing without login, cookies, private links, redirects or a paid service. Never open a search destination page as though it were a picture. Keep downloaded images out of the research archive and remove temporary copies after review.
+
+Ask the recipient to inspect a distinguishing detail, such as the dimension under the spout or the shape of the rear control. A number on a drawing applies only to the model it covers. If access fails, keep the missing observation explicit. Neither image matching nor a successful file transfer establishes what the recipient could see.
+
 ## Search across catalogs
 
 A 1688 image search covers one marketplace. For an unresolved supplier, search export listings on Alibaba.com by shape and function as well as the requested property. A sibling variant can reveal a useful identifier even if it fails the buying requirements.

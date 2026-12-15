@@ -1159,7 +1159,7 @@ export async function createDigHttpApi(options: HttpApiOptions): Promise<HttpApi
                 const running = yield* execSvc.runningJobs();
                 const activeCalls = yield* hub.activeCalls();
                 const pendingApprovals = yield* execSvc.listPendingApprovals();
-                const history = yield* libSvc.toolHistory(90).pipe(Effect.orElseSucceed(() => []));
+                const history = yield* libSvc.toolHistory(90, true).pipe(Effect.orElseSucceed(() => []));
 
                 const statusById = new Map(snap.sources.map((s) => [s.id, s]));
                 const sources: SourceCatalogItem[] = SOURCES.map((plugin) => {

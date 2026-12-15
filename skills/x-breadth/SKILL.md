@@ -5,7 +5,7 @@ description: Find what’s new on X, including early reports, emerging topics, i
 
 # X breadth finder
 
-For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents and a separate verifier subagent when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
+For a deep or comprehensive X investigation, the initiating conversation first follows `method({name:"x-deep-dive"})` and uses parallel research subagents followed by a fresh verifier for the proposed conclusions when allowed. The steps below apply to this source assignment only. A worker never starts another worker.
 
 Use this method to maximize recall on X.com. Find distinct relevant posts, handles, reply trees, languages, and angles; never decide which side is true. Weighing reach, classifying claims, and verdicts belong to the judge, `x-judge`.
 

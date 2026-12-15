@@ -215,6 +215,9 @@ export function defineSource(plugin: SourcePlugin): SourcePlugin {
   return plugin;
 }
 
+export const freeActionNames = (plugins: readonly SourcePlugin[]): ReadonlySet<string> =>
+  new Set(plugins.flatMap((p) => p.actions.filter((a) => a.billing === "free").map((a) => a.name)));
+
 /** Whether a call to `action` with `args` is unpaid (free action or explicit noCharge call). */
 export function isUnpaidCall(action: AnyActionDefinition, args: unknown): boolean {
   if (action.billing === "free") return true;

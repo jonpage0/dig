@@ -18,15 +18,17 @@ If the user limits the work to supplied material or a saved archive, verify it i
 
 When working inline, take one source assignment at a time and reuse the current handle even if the standalone source instructions describe starting a dig. Finish that source's report and return to the parent investigation. Keep the original limits across assignments.
 
-## Run independent work in parallel
+## 1. Discover evidence in parallel
 
-**Use parallel subagents for independent research questions and a separate verifier subagent.** Respect the user's preference for solo work and the host's permissions and capacity. Where delegation is unavailable, do the work inline, revisit the originals in a separate review pass and say which checks lacked an independent reviewer. Queue dependent checks until the first result gives them a concrete lead.
+**Use parallel subagents for independent questions. Launch a separate verifier subagent only after discovery and follow-up, with the claims you intend to make.** Use available slots for discovery first. Respect solo requests and host limits. When delegation is unavailable, do the same work inline, revisit the originals in a separate pass and say which checks lacked an independent reviewer.
 
 Give each researcher a self-contained assignment as in `dig`. State the question, decision, constraints, date, scope, permitted calls, one source method, shared dig handle and exact material to inspect. Use fresh context when available. Keep your preferred answer out of discovery briefs. When testing a named hypothesis, label it as a candidate and ask for the strongest conflicting evidence. A supplied lead does not count as independent discovery.
 
 Keep one owner for each retrieval. Divide by the evidence needed, avoid duplicate paid searches and pass saved originals to the next researcher. If the same source serves several questions, share the work. Sequence paid calls when a cap requires it. Keep working on other evidence while results arrive. Propagate changes to scope and revisit any affected earlier conclusions.
 
-## When the obvious searches stall
+## 2. Follow the leads that could change the answer
+
+Wait for the relevant researchers. Read their full reports and decisive originals yourself. When one result supplies a lead for another check, pass the exact identifier, record and remaining question to the appropriate researcher. Use the same handle and limits. For a supplied packet, follow the references within that packet.
 
 Find the least answered important question. Ask what record, behavior or physical detail ought to exist if the leading explanation is true. Where would the strongest alternative look different? Seek that evidence now, even if no result links to it.
 
@@ -41,12 +43,18 @@ For software, benchmarks, comparisons or build-versus-reuse decisions, read [tes
 
 Stop a branch when the question is settled, the remaining checks cannot change the decision, or a real limit blocks them. Explain consequential gaps and what would settle them. More results from one underlying feed add no independent support.
 
-## Check the conclusion before answering
+## 3. State the proposed conclusions
 
-Work from evidence already gathered. An unresolved question can justify another retrieval by the assigned researcher within the original scope. The verifier only checks existing material. If the user rules out delegation, run the same checks yourself.
+After the follow-ups, write down the exact claims, recommendation and decisive calculations you expect to give the user. Identify what connects each original to the conclusion and what remains inferred. Include late discoveries, corrections and conflicting records. Keep this in the conversation. A list of research topics gives the verifier no conclusion to test.
 
-Give the verifier [the verification brief](references/verifier.md) via `method({name:"deep-research",file:"references/verifier.md"})`. Supply the claims, constraints and evidence pointers. When a different model is available and authorized for that material, consider it for a difficult or disputed conclusion. Respect host and user model choices. A fresh same-model check is useful too. Never send material to a new provider solely for diversity.
+## 4. Verify those claims independently
 
-Wait for delegated work. Resolve substantive objections against originals and recheck every conclusion affected by a correction. If support is missing, narrow or withdraw the claim. The initiating conversation must itself read the full reports and decisive originals, then save the grouped answer through `dig_finish` as the `dig` method requires. Keep findings, dissent and remaining gaps in ordinary report or answer prose. The verifier does not write a source report.
+Now start a fresh, read-only verifier with [the verification brief](references/verifier.md) via `method({name:"deep-research",file:"references/verifier.md"})`. Pass the original question and corrections, date, scope, constraints, proposed claims and competing explanations. For Dig evidence include the handle, exact report paths, decisive receipt IDs and original files. For supplied material give exact references. An earlier check of initial evidence cannot cover a later discovery.
+
+For a disputed conclusion prefer another authorized model when available. Respect the user's model choice and privacy limits. A fresh same-model verifier works too. If a verifier lacks Dig, supply the brief and permitted originals directly. Share decisive images as images or accessible files and check that the verifier could see them. A URL, receipt, transcript or another worker's description cannot establish visual inspection.
+
+## 5. Resolve objections before answering
+
+Wait for the verifier. Check objections against originals. Assign any necessary new retrieval to a researcher within the original scope. Send materially changed claims and their new evidence back for verification, including any dependent ranking or recommendation. Narrow or withdraw unsupported claims and identify anything that could not be independently checked. The initiating conversation owns the answer and saves it with `dig_finish` when required. No verifier report or extra dig.
 
 Lead with what the user can rely on and the reason it matters. Identify the strongest competing explanation, meaningful trade-offs and any uncertainty that changes the decision. Link the decisive originals. Keep the answer as short as the task allows, even when the search was extensive.

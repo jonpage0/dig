@@ -14,6 +14,7 @@ import {
   type ToolProgress,
 } from "../../core/plugin.ts";
 import { knownSecrets } from "../../core/secrets.ts";
+import { jobIdentity } from "../../core/workflow.ts";
 import dataforseoSource, {
   dataforseoDocsIndexAction,
   dataforseoDocsReadAction,
@@ -219,6 +220,42 @@ describe("dataforseo source plugin", () => {
     assert.ok(index.includes("60. https://shop.example/item/60"));
     assert.ok(index.includes("2. https://second.example/page"));
     assert.doesNotMatch(index, /preview\.example|organic\.example/);
+  });
+
+  test("one long destination does not hide later suppliers or blocks", async () => {
+    const destinations = Array.from({ length: 80 }, (_, n) => ({
+      url: "https://shop.example/" + n + "?tracking=" + "x".repeat(n === 1 ? 12_100 : 195),
+    }));
+    const env = makeTestEnv(() => Response.json(envelope([{
+      id: "abc", status_code: 20000, result_count: 1,
+      result: [{ items: [
+        { type: "images", items: destinations },
+        { type: "images", items: [null, { url: "https://supplier.example/drawing" }] },
+        { type: "images", items: [{ url: null }] },
+      ] }],
+    }], 0.0012)));
+    const result = await env.run(dataforseoRequestAction, {
+      path: "serp/google/search_by_image/task_get/advanced/12345678-1234-1234-1234-123456789abc",
+    });
+    const index = result.text.split("Tasks (")[0]!;
+    assert.match(index, /80\. .*shop\.example/);
+    assert.match(index, /2\. https:\/\/supplier\.example\/drawing/);
+    assert.match(index, /block 3.*\n.*no usable/i);
+    assert.match(index, /incomplete/i);
+    assert.ok(index.includes(destinations[79].url));
+    assert.match(index, /2\. \[shop\.example · URL omitted\]/);
+    assert.ok(index.length < 25_000);
+  });
+
+  test("task identity preserves invalid requests, market, batch order and sandbox boundaries", () => {
+    const path = "serp/google/search_by_image/task_post";
+    const tasks = [{ image_url: "https://example.org/a", location_code: 2840 }, { image_url: "https://example.org/b" }];
+    const key = (overrides = {}) => jobIdentity(dataforseoRequestAction, { path, tasks, ...overrides }).hash;
+    assert.equal(key(), key({ path: "/v3/" + path + "/", method: "POST", sandbox: false }));
+    for (const args of [
+      { method: "GET" }, { path: path + "?bad=1" }, { path: "https://sandbox.dataforseo.com/v3/" + path },
+      { sandbox: true }, { tasks: [...tasks].reverse() }, { tasks: [{ ...tasks[0], location_code: 2826 }, tasks[1]] },
+    ]) assert.notEqual(key(), key(args));
   });
 
   test("only documented task result reads ignore the task cost, never an arbitrary GET or a new submission", async () => {

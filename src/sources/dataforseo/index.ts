@@ -90,7 +90,7 @@ const docsUrl = (path: string): string => (path ? `${DOCS_ROOT}/${path}.md` : `$
 // Other v3 GETs can be billable. Only recognize documented result routes with a provider task ID.
 function isFreeTaskResult(args: unknown): boolean {
   if (!args || typeof args !== "object" || !("path" in args) || typeof args.path !== "string") return false;
-  if (("method" in args && args.method !== "GET") || ("tasks" in args && args.tasks !== undefined)) return false;
+  if (("method" in args && args.method !== undefined && args.method !== "GET") || ("tasks" in args && args.tasks !== undefined)) return false;
   const parsed = v3Path(args.path);
   if (!parsed.ok || args.path.includes("?")) return false;
   const [family, ...segments] = parsed.path.split("/");
@@ -244,29 +244,49 @@ function classify(task: DfsTask): TaskClass {
 function visualMatchIndex(tasks: readonly DfsTask[]): string {
   const items = (value: unknown): readonly unknown[] =>
     value && typeof value === "object" && "items" in value && Array.isArray(value.items) ? value.items : [];
-  let index = "";
+  // A block of 80 marketplace links can exceed 18 KB. Abbreviate outliers
+  // individually, then fall back to the compact list only when the whole view overflows.
+  const limit = 24_000;
+  const notice = "\n[Visual match index incomplete. Read the task data or retained original for exact and remaining URLs.]";
+  let full = "";
+  let compact = "";
+  let abbreviated = false;
+  let overflow = false;
+  const append = (line: string, short = line) => {
+    const display = line.length > 2_048 ? short : line;
+    if (display !== line) abbreviated = true;
+    if (!overflow && full.length + display.length <= limit) full += display;
+    else overflow = true;
+    if (compact.length + short.length > limit) return false;
+    compact += short;
+    return true;
+  };
+
   for (const [t, task] of tasks.entries()) {
     if (!Array.isArray(task.result)) continue;
     for (const [r, result] of task.result.entries()) {
       for (const [b, block] of items(result).entries()) {
         if (!block || typeof block !== "object" || !("type" in block) || block.type !== "images") continue;
         const matches = items(block);
-        let heading = `\nVisual matches (task ${t + 1}, result ${r + 1}, block ${b + 1}, ${matches.length} entries)\n`;
+        const heading = `\nVisual matches (task ${t + 1}, result ${r + 1}, block ${b + 1}, ${matches.length} entries)\n`;
+        if (!append(heading)) return compact + notice;
+        let linked = false;
         for (const [i, match] of matches.entries()) {
           if (!match || typeof match !== "object" || !("url" in match) || typeof match.url !== "string") continue;
           const page = URL.parse(match.url);
           if (!page || !["http:", "https:"].includes(page.protocol) || page.username || page.password) continue;
+          linked = true;
           const line = `${i + 1}. ${page.href}\n`;
-          if (index.length + heading.length + line.length > 12_000) {
-            return index + "\n[Visual match index incomplete. Check the task data or retained original for remaining URLs.]";
-          }
-          index += heading + line;
-          heading = "";
+          const host = page.hostname.length > 90 ? page.hostname.slice(0, 87) + "…" : page.hostname;
+          const short = line.length <= 128 ? line : `${i + 1}. [${host} · URL omitted]\n`;
+          if (!append(line, short)) return compact + notice;
         }
+        if (!linked && !append("No usable destination URLs.\n")) return compact + notice;
       }
     }
   }
-  return index.trimEnd();
+  if (overflow) return compact.trimEnd() + notice;
+  return full.trimEnd() + (abbreviated ? notice : "");
 }
 
 function describe(
@@ -330,6 +350,9 @@ function describe(
       : null,
     classes.includes("error") ? "Look up other task codes in the documentation's Appendix (errors)." : null,
   ].filter((note): note is string => note !== null);
+  if (!call.sandbox && /^ai_optimization\/[^/]+\/llm_responses\/task_(?:post|get)(?:\/|$)/.test(call.path)) {
+    notes.push("A task advance can differ from its final price. Dig counts the submission once and does not reconcile later adjustments.");
+  }
   if (call.path.startsWith("serp/google/search_by_image/task_get/advanced/")) {
     const index = visualMatchIndex(tasks);
     if (index) notes.push(index);
@@ -547,52 +570,67 @@ const DataForSeoRequestSchema = Schema.Struct({
   ),
 });
 
+// The ledger and dispatch must agree on the effective request. A rejected input must
+// never hit the cached result of a valid one, even if both paths trim to the same URL.
+function resolveRequest(args: Schema.Schema.Type<typeof DataForSeoRequestSchema>) {
+  const given = args.path.trim();
+  const sandbox = args.sandbox === true;
+  if (/^https:\/\/sandbox\.dataforseo\.com/i.test(given) && !sandbox) {
+    return "path names the sandbox host, but sandbox is not set. Pass sandbox: true for the free sandbox, or give the bare path after /v3/ for the live API.";
+  }
+  if (given.includes("?")) {
+    return "path must not carry a query string: Dig sends only the path after /v3/. Give the endpoint's parameters as the documented path segments, or as tasks in a POST.";
+  }
+  const parsed = v3Path(given);
+  if (!parsed.ok) return parsed.error;
+  const { path } = parsed;
+  if (!path) return "path is required: the endpoint path after /v3/, as documented";
+  if (path.endsWith(".ai")) {
+    return "Request the full response without the .ai suffix: only the full response reports the call's cost, and Dig trims the output itself.";
+  }
+  const tasks = args.tasks;
+  const method = args.method ?? (tasks === undefined ? "GET" : "POST");
+  if (method === "POST" && !tasks?.length) return "POST needs tasks: the documented array of task objects";
+  if (method === "GET" && tasks !== undefined) return "GET takes no tasks; its parameters are part of the documented path";
+  return { path, method, sandbox, tasks };
+}
+
+function isImageQueue(args: Schema.Schema.Type<typeof DataForSeoRequestSchema>) {
+  const request = resolveRequest(args);
+  return typeof request !== "string" && request.method === "GET" && request.path === "serp/google/search_by_image/tasks_ready";
+}
+
 export const dataforseoRequestAction = defineAction({
   name: "dataforseo_request",
   description:
-    "Call a DataForSEO v3 endpoint, including Google reverse image search (search_by_image). Metered in USD except free task result reads and sandbox examples.",
+    "Call a DataForSEO v3 endpoint, including Google reverse image search (search_by_image). Metered in USD except free task result reads, image queue checks and sandbox examples.",
   schema: DataForSeoRequestSchema,
   slow: true,
   isFreeResultRead: isFreeTaskResult,
-  requestIdentity: (args) => ({ args: { ...args }, poll: isFreeTaskResult(args) }),
+  requestIdentity: (args) => {
+    const request = resolveRequest(args);
+    if (typeof request === "string") return { args: { ...args } };
+    const { path, tasks, sandbox } = request;
+    // Valid GETs have no tasks and POSTs require tasks. Omit implicit defaults
+    // to keep the common bare-path spelling compatible with existing jobs.
+    return {
+      args: { path, tasks, ...(sandbox ? { sandbox } : {}) },
+      poll: isFreeTaskResult(args) || isImageQueue(args),
+    };
+  },
   billing: meteredBilling<Schema.Schema.Type<typeof DataForSeoRequestSchema>>(
     "USD",
     (body) => {
       const cost = (body as DfsEnvelope | null)?.cost;
       return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
     },
-    (args) => args.sandbox === true,
+    (args) => args.sandbox === true || isImageQueue(args),
   ),
   execute: (args, ctx) =>
     Effect.gen(function* () {
-      const given = String(args.path ?? "").trim();
-      if (/^https:\/\/sandbox\.dataforseo\.com/i.test(given) && args.sandbox !== true) {
-        return failed(
-          "path names the sandbox host, but sandbox is not set. Pass sandbox: true for the free sandbox, or give the bare path after /v3/ for the live API.",
-        );
-      }
-      if (given.includes("?")) {
-        return failed(
-          "path must not carry a query string: Dig sends only the path after /v3/. Give the endpoint's parameters as the documented path segments, or as tasks in a POST.",
-        );
-      }
-      const parsed = v3Path(args.path);
-      if (!parsed.ok) return failed(parsed.error);
-      const path = parsed.path;
-      if (!path) return failed("path is required: the endpoint path after /v3/, as documented");
-      if (/\.ai$/.test(path)) {
-        return failed(
-          "Request the full response without the .ai suffix: only the full response reports the call's cost, and Dig trims the output itself.",
-        );
-      }
-      const tasks = args.tasks;
-      const method: "GET" | "POST" = args.method ?? (tasks === undefined ? "GET" : "POST");
-      if (method === "POST" && (!Array.isArray(tasks) || !tasks.length)) {
-        return failed("POST needs tasks: the documented array of task objects");
-      }
-      if (method === "GET" && tasks !== undefined) {
-        return failed("GET takes no tasks; its parameters are part of the documented path");
-      }
+      const request = resolveRequest(args);
+      if (typeof request === "string") return failed(request);
+      const { method, path, sandbox, tasks } = request;
       const login = process.env.DATAFORSEO_USERNAME?.trim();
       const password = process.env.DATAFORSEO_PASSWORD?.trim();
       if (!login || !password) {
@@ -603,7 +641,6 @@ export const dataforseoRequestAction = defineAction({
 
       const basic = Buffer.from(`${login}:${password}`).toString("base64");
       registerSecret(basic);
-      const sandbox = args.sandbox === true;
       const targetUrl = `${sandbox ? API_HOSTS.sandbox : API_HOSTS.live}${path}`;
 
       ctx.progress({
@@ -632,7 +669,7 @@ export const dataforseoRequestAction = defineAction({
         if (ctx.signal.aborted) return outcome("cancelled", "Research call cancelled");
         const msg = errorText(res.failure);
         ctx.progress({ progress: 3, total: 3, message: `DataForSEO ${method} ${path} failed: ${msg}` });
-        return failed(`DataForSEO request failed: ${msg}${sandbox || isFreeTaskResult(args) ? "" : `. ${UNANSWERED_COST}`}`);
+        return failed(`DataForSEO request failed: ${msg}${sandbox || isFreeTaskResult(args) || isImageQueue(args) ? "" : `. ${UNANSWERED_COST}`}`);
       }
       if (ctx.signal.aborted) return outcome("cancelled", "Research call cancelled");
 
