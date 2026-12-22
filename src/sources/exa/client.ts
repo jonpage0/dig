@@ -597,7 +597,7 @@ export function resultDetails(
   };
 }
 
-function formatResult(r: ExaResult, lines: string[]): void {
+function formatResult(r: ExaResult, lines: string[], picture?: string): void {
   const indent = "  ";
   lines.push(`**${r.title || "(no title)"}**`);
   lines.push(
@@ -605,6 +605,7 @@ function formatResult(r: ExaResult, lines: string[]): void {
       (r.publishedDate ? ` | Published: ${r.publishedDate.split("T")[0]}` : "") +
       (r.author ? ` | Author: ${r.author}` : ""),
   );
+  if (picture) lines.push(`${indent}Picture: ${picture}`);
   if (r.summary) lines.push(`${indent}Summary: ${r.summary}`);
   if (r.entities?.length) lines.push(`${indent}Structured entities: ${JSON.stringify(r.entities)}`);
   if (r.highlights && r.highlights.length > 0) {
@@ -630,7 +631,13 @@ export function formatResults(
   if (cost) lines.push(`(${cost})`);
   for (const note of notes) lines.push(`Note: ${note}`);
   lines.push("");
-  for (const r of response.results) formatResult(r, lines);
+  // The page's cover picture, which often opens with exa_images when the page itself refuses. One that several
+  // results share is the site's own card.
+  const covers = response.results.map((r) => r.image);
+  for (const r of response.results) {
+    const own = r.image && /^https?:\/\/\S{1,1000}$/.test(r.image) && covers.filter((image) => image === r.image).length === 1;
+    formatResult(r, lines, own ? r.image : undefined);
+  }
   return lines.join("\n");
 }
 

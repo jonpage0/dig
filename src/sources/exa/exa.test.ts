@@ -14,6 +14,7 @@ import {
   type ActionDefinition,
   type ToolProgress,
 } from "../../core/plugin.ts";
+import { formatResults } from "./client.ts";
 import exaSource, {
   exaContentsAction,
   exaResearchAction,
@@ -449,5 +450,20 @@ describe("exa source plugin (Effect 4.1.5)", () => {
     );
     assert.equal(badLite.status, "failed");
     assert.equal(calls.length, 0);
+  });
+
+  it("prints each page's own cover picture, and not a card that several pages share", () => {
+    const page = (n: number, image?: string) => ({ url: `https://m.example/${n}`, title: `Page ${n}`, ...(image ? { image } : {}) });
+    const text = formatResults("Exa search", [], {
+      results: [
+        page(1, "https://cdn.example/one.jpg"),
+        page(2, "https://m.example/card.jpg"),
+        page(3, "https://m.example/card.jpg"),
+        page(4, "javascript:alert(1)"),
+        page(5),
+      ],
+      statuses: [],
+    });
+    assert.deepEqual(text.match(/Picture: .*/g), ["Picture: https://cdn.example/one.jpg"]);
   });
 });

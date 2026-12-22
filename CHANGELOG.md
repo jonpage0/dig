@@ -2,6 +2,10 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.7.1 — 2026-12-22
+
+- `exa_search` and `exa_similar` now print each page's own cover picture link. Many museum sites refuse Dig's request for the page but serve the picture, so `exa_images` can open it from that link. The inspiration skill says to try it.
+
 ## 2.7.0 — 2026-12-22
 
 - Added the inspiration skill for finding visual references for anything, from posters and interfaces to venues and film stills. It searches for names rather than adjectives, looks beyond the obvious field, chooses by looking at each picture and credits the maker. Each reference is saved in the same short form, ready to group, compare or lay out.

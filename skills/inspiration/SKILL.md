@@ -28,7 +28,7 @@ Search results and page text describe pictures. They do not show them. Open cand
 - **Look past the first picture.** A page's lead picture is often a portrait, a logo, a share card or a neighbouring work. Open the listed ones.
 - **Check it is the work you named.** A famous name does not make a piece fit: an early work can look nothing like the later ones that made the name. A search for one thing can also land on a page about another.
 - **Say what kind of picture it is.** Photograph, scan, screenshot, drawing, rendering, reconstruction, stock or AI-made. File names, captions and credits often settle it. When they do not, write “unclear”. Prefer the thing itself over a rendering of it, and say when a picture does not show what its page claims.
-- **If nothing is shown,** try another page about the same work, a direct picture link, or a smaller size from the archive's image server. A browser the host offers can open pages that draw their pictures with a script.
+- **If a page refuses or shows nothing,** open the `Picture:` link the search printed for it. Many museums turn away the page but serve the picture. Otherwise try another page about the same work, a direct picture link, or a smaller size from the archive's image server. A browser the host offers can open pages that draw their pictures with a script.
 
 Never recommend something you have not seen. List it as an unseen lead, with its link. If the host returned only text, say that no picture was inspected.
 
