@@ -26,6 +26,7 @@ export const CHECKS = [
   { tool: 'exa_search', args: { query: 'SQLite write-ahead logging', numResults: 1, type: 'fast', contents: false } },
   { tool: 'exa_contents', args: { urls: ['https://www.sqlite.org/wal.html'], maxCharacters: 1000 } },
   { tool: 'exa_similar', args: { url: 'https://www.sqlite.org/wal.html', numResults: 1, contents: false } },
+  { tool: 'exa_images', args: { links: ['https://en.wikipedia.org/wiki/Swiss_railway_clock'] }, replay: false, replayNote: 'Keeps the links and sizes of the pictures it showed, not the page or the pictures.' },
   { tool: 'exa_research', args: { query: 'When was SQLite first released, and by whom?', numResults: 1 } },
   { tool: 'papers_semantic_scholar_search', args: { query: 'attention is all you need', limit: 2 } },
   { tool: 'papers_semantic_scholar_recommendations', args: { positivePaperIds: [PAPER], limit: 2 } },

@@ -25,12 +25,13 @@ As a worker, you have not seen the parent's conversation or anything it read, so
 
 Use only this `dig` MCP server's tools. Another Dig edition's server, methods, CLI, configuration, keys and library are separate; never use them.
 
-Every provider call is a call to the `exa` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `exa` with `action: "exa_search"` and `args: { query: … }`. The rest of this method names an action alone (`exa_search`) for such a call. The `exa` tool's actions are `exa_search`, `exa_contents`, `exa_similar` and `exa_research`.
+Every provider call is a call to the `exa` tool with the `dig` handle, an `action` naming one of its actions, and that action's arguments in `args`: for example `exa` with `action: "exa_search"` and `args: { query: … }`. The rest of this method names an action alone (`exa_search`) for such a call. The `exa` tool's actions are `exa_search`, `exa_contents`, `exa_similar`, `exa_research` and `exa_images`.
 
 - `source_info` with `source: "exa"` for enablement and readiness;
 - `exa_search`: web search with the mode (`type`), domain, category, publication-date, content, highlight, and freshness controls;
 - `exa_contents`: batch-extract needed URLs with per-URL fetch status;
 - `exa_similar`: expand from a seed URL;
+- `exa_images`: see the pictures on up to eight public pages or picture links. Free, with no Exa request and no key;
 - `exa_research`: one opt-in deep search (defaults to `mode: "deep"`, $12/1k, ~4–15s, with `dynamicHighlights: true` and `highlightVerbosity: "medium"`; optional `mode: "auto"` $7/1k quick tier, `deep-lite` $12/1k, or legacy `deep-reasoning` $15/1k) that returns a synthesized answer with field-level grounding. It is slow: the call may answer with a job handle instead of the result; follow it with `job({ id })` and do not call the action again. A repeat of the same paid call returns the earlier result unless `fresh: true` is passed, which pays again;
 - `research_save` with `source: "exa"` and `agent: "exa"`: save the source report.
 
@@ -67,6 +68,10 @@ Search and similarity results include page text and query-relevant highlights by
 ### Read `exa_contents` status lines
 
 `exa_contents` reports how many of the requested URLs returned content, which failed and why (Exa's per-URL tag such as `CRAWL_NOT_FOUND` with the HTTP code), and any URL Exa neither returned nor reported. Carry a failed or missing URL into `## Negative Evidence` or `## Needs Follow-Up`; never treat it as a page with nothing to say. Page text is labeled with the characters returned against the requested budget; a page that fills the budget may be cut off, so do not describe it as the full document unless the text visibly ends.
+
+### Look when appearance matters
+
+Exa returns text. When the question turns on how something looks, open the page or picture with `exa_images` before describing or recommending it, and pass a listed link back to see more of a page. A page's first picture can be a portrait, a logo or a rendering of the thing. Say what you saw, separately from what the page says. If no picture was shown, report that none was inspected.
 
 ### Deep research is opt-in
 

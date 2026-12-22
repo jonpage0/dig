@@ -15,7 +15,7 @@ Dig's eBay and international Alibaba.com routes use public documents. They provi
 
 ## Inspect a photograph or drawing
 
-For each decisive detail pair the exact SKU and view with the source URL and receipt. Use the host's image viewer on the supplied attachment or on the actual public catalog asset. If it needs a file, the parent can fetch that exact public HTTPS image into a private temporary folder and share the absolute path with workers on the same machine. Use a direct image from the listing without login, cookies, private links, redirects or a paid service. Never open a search destination page as though it were a picture. Keep downloaded images out of the research archive and remove temporary copies after review.
+For each decisive detail pair the exact SKU and view with the source URL and receipt. Use the host's image viewer on a supplied attachment and `exa_images` on a public catalog picture. If it needs a file, the parent can fetch that exact public HTTPS image into a private temporary folder and share the absolute path with workers on the same machine. Use a direct image from the listing without login, cookies, private links, redirects or a paid service. Never open a search destination page as though it were a picture. Keep downloaded images out of the research archive and remove temporary copies after review.
 
 Ask the recipient to inspect a distinguishing detail, such as the dimension under the spout or the shape of the rear control. A number on a drawing applies only to the model it covers. If access fails, keep the missing observation explicit. Neither image matching nor a successful file transfer establishes what the recipient could see.
 

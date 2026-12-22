@@ -50,6 +50,7 @@ import {
   type ResearchMode,
   type SearchType,
 } from "./client.ts";
+import { exaImagesAction } from "./images.ts";
 
 const exaBilling = meteredBilling<unknown>("USD", (body) => reportedDollars(body) ?? null);
 
@@ -787,9 +788,9 @@ export const exaSource: SourcePlugin = defineSource({
   label: "Exa",
   description: "Web documents, extraction and similarity",
   about:
-    "Web search that returns ranked pages with their text, plus clean extraction of pages you name and discovery of similar pages. Exa's deep research runs only when explicitly asked for.",
+    "Web search that returns ranked pages with their text, plus clean extraction of pages you name and discovery of similar pages. Dig can also show the pictures on public pages, without calling Exa. Exa's deep research runs only when explicitly asked for.",
   providers: [{ name: "Exa", url: "https://exa.ai" }],
-  billing: "Paid per request in US dollars from your Exa account. Dig records the cost Exa reports.",
+  billing: "Paid per request in US dollars from your Exa account. Dig records the cost Exa reports. Looking at pictures is free.",
   logo: "exa",
   env: ["EXA_API_KEY", "EXA_BASE_URL"],
   keys: ["EXA_API_KEY"],
@@ -802,7 +803,7 @@ export const exaSource: SourcePlugin = defineSource({
         "Optional HTTPS API base URL (defaults to https://api.exa.ai). Set https://api.eu.exa.ai in keys.env for EU data-residency API keys.",
     },
   ],
-  actions: [exaSearchAction, exaContentsAction, exaSimilarAction, exaResearchAction],
+  actions: [exaSearchAction, exaContentsAction, exaSimilarAction, exaResearchAction, exaImagesAction],
 });
 
 export default exaSource;

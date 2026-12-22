@@ -66,7 +66,7 @@ test("every method has its ChatGPT and Antigravity copies and generated host fil
     /^---\n[\s\S]*\ndisable-model-invocation: true\n---\n/,
   );
   for (const implicit of [
-    "dig", "library", "setup", "sourcing", "deep-research", "commerce-deep-dive", "x-deep-dive",
+    "dig", "library", "setup", "sourcing", "inspiration", "deep-research", "commerce-deep-dive", "x-deep-dive",
     "video-analyze", "evidence-rank",
   ]) {
     assert.doesNotMatch(

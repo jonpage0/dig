@@ -1,6 +1,6 @@
 # Sources and their keys
 
-Dig has 30 research sources and 2 shared tools, with 110 actions between them and 35 research methods (45 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
+Dig has 30 research sources and 2 shared tools, with 111 actions between them and 35 research methods (46 methods total with helpers and core workflows). Each source and each shared tool is one tool, named by its id with `-` written as `_` (`hackernews`, `tikhub_reddit`, `google_ads`). A call to it names the dig, one of its actions and that action's arguments:
 
 ```json
 { "dig": "<the handle dig_start returned>", "action": "x_post", "args": { "posts": ["https://x.com/…/status/…"] } }
@@ -30,7 +30,7 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Polymarket (`polymarket`) | Prediction-market odds, volume, price history and resolutions | None | `polymarket`, `polymarket_history`, `polymarket_resolution` | `polymarket` | Free |
 | Wayback Machine (`wayback`) | What a web page said on a given date | None | `wayback_snapshots`, `wayback_read` | `wayback` | Free |
 | GitHub (`github`) | Repositories, their activity and source | Optional `GH_TOKEN` or `GITHUB_TOKEN`, or a `gh` login | `github_search`, `github_inspect`, `github_read` | `github` | Free |
-| Exa (`exa`) | Web search, page text, similar pages, deep research | `EXA_API_KEY` | `exa_search` $, `exa_contents` $, `exa_similar` $, `exa_research` $ † | `exa` | US dollars, as Exa reports |
+| Exa (`exa`) | Web search, page text, similar pages, pictures on public pages, deep research | `EXA_API_KEY`, except for `exa_images` | `exa_search` $, `exa_contents` $, `exa_similar` $, `exa_research` $ †, `exa_images` | `exa` | US dollars, as Exa reports |
 | Firecrawl (`firecrawl`) | JS-rendered pages, PDF pages with optional OCR and layout, and site maps | `FIRECRAWL_API_KEY` | `firecrawl_scrape` $, `firecrawl_map` $ | `firecrawl` | Firecrawl credits |
 | Papers (`papers`) | Scholarly papers, citations, snippets, full text, PDFs and sections | Optional; see [Papers](#papers) | `papers_semantic_scholar_search`, `papers_semantic_scholar_recommendations`, `papers_semantic_scholar_snippets`, `papers_semantic_scholar_relations`, `papers_openalex_search` $, `papers_openalex_content` $, `papers_multi_search` $ †, `papers_sections` †, `papers_fulltext_read` $ †, `papers_pdf_download` $ † | `papers` | Mostly free; OpenAlex reports a US-dollar usage cost its free daily allowance can cover |
 | YouTube (`youtube`) | Video discovery, transcripts, comments and Gemini video understanding | Optional by route; see [YouTube](#youtube) | `youtube` †, `youtube_transcript` $, `youtube_comments` $, `youtube_analyze` $ †, `youtube_analysis_status` $ † | `youtube`, `youtube-video` (with the helper `youtube-summarizer`) | yt-dlp and Data API free; ScrapeCreators credits; Gemini unknown |
@@ -58,13 +58,19 @@ Actions marked † are slow and run as jobs (see [the architecture](architecture
 | Video analysis (`video`, shared tool) | A supplied video or clip, through Elorian Glimpse | `ELORIAN_API_KEY` | `video_analyze` $ † | helper `video-analyze` | Unknown (tokens shown) |
 | Evidence ranking (`evidence`, shared tool) | A reading order for supplied excerpts, through TypeSafe Jev | `TYPESAFE_API_KEY` | `evidence_rank` $ | helper `evidence-rank` | Unknown (tokens shown) |
 
-Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 110 actions of which 42 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup`, `sourcing`, `deep-research`, `commerce-deep-dive`, `x-deep-dive` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 45 methods.
+Counted from the catalog in `src/sources/index.ts`: 32 entries (30 research sources, 2 shared tools), 111 actions of which 43 are free and 14 slow, and 36 methods for the sources (35 research methods and the `youtube-summarizer` helper). With `dig`, `library`, `setup`, `sourcing`, `inspiration`, `deep-research`, `commerce-deep-dive`, `x-deep-dive` and the two shared-tool helpers (`video-analyze`, `evidence-rank`), Dig serves 46 methods.
 
 A source method gives instructions for researching one source, including what to search, how to weigh it and how to write the report. Your assistant reads one with the `method` tool, or receives it from the host as a prompt or skill. One key can cover several sources: ScrapeCreators serves several social sources, the ad libraries and hosted YouTube transcripts; TikHub serves advanced Reddit, China social, TikTok ads and some X reads.
 
 ## Deep investigations
 
 The initiating conversation can choose [deep research](../skills/deep-research/SKILL.md), the [commerce deep dive](../skills/commerce-deep-dive/SKILL.md) or the [X deep dive](../skills/x-deep-dive/SKILL.md). Each is available as a workflow through skills, prompts and `method`. Only the underlying research methods belong in `dig_start.planned` and source reports. For a named release, the GitHub method checks the relevant revision directly. For broad alternatives it still searches across projects.
+
+## Visual inspiration
+
+Use the [inspiration workflow](../skills/inspiration/SKILL.md) to find visual references for any subject. It searches with Exa, opens the candidates with `exa_images`, and saves an ordinary Exa report with one short entry per reference.
+
+`exa_images` takes up to eight public pages or picture links and shows the assistant up to eight JPEG, PNG, WebP or GIF pictures. Dig requests each link under its own name, and some sites refuse. It reads a page's HTML without running scripts, so pictures added by a script are missed. A direct picture link still works. SVG and AVIF are not shown. Dig keeps the links, sizes and alt text, not the pictures.
 
 ## Marketplace research
 

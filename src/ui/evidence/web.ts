@@ -40,6 +40,8 @@ function action(call: EvidenceCall): ActionPart[] {
       ];
     case "exa_contents":
       return [`fetched ${urls.length ? plural(urls.length, "page") : "pages"} with Exa`];
+    case "exa_images":
+      return ["looked at pictures from", plural(strs(a.links).length, "link")];
     case "exa_similar":
       return ["asked Exa for pages like", str(a.url) ?? "a page"];
     case "exa_research":
@@ -70,7 +72,32 @@ function addPage(pages: Map<string, EvidenceItem>, p: Record<string, unknown>): 
   });
 }
 
+function readPictures(call: EvidenceCall, responseBodies: readonly unknown[]): EvidenceResult {
+  const seen = responseBodies
+    .flatMap((body) => objs(obj(body)?.results))
+    .filter((p) => str(p.url) && p.result !== "not opened");
+  return {
+    action: action(call),
+    result: failedCall(call)
+      ? undefined
+      : seen.length
+        ? `${plural(seen.filter((p) => p.result === "shown").length, "picture")} shown; pictures are not retained`
+        : noItems(call),
+    items: seen.map((p) => {
+      const url = String(p.url);
+      return {
+        kind: "image" as const,
+        key: url,
+        title: str(p.title) ?? (url.split("?")[0].split("/").at(-1) || url),
+        url,
+        meta: nonEmpty([hostname(url), str(p.result), p.width ? `${p.width}×${p.height}` : undefined]),
+      };
+    }),
+  };
+}
+
 export function readWeb(call: EvidenceCall, responseBodies: readonly unknown[]): EvidenceResult {
+  if (call.tool === "exa_images") return readPictures(call, responseBodies);
   const pages = new Map<string, EvidenceItem>();
   for (const body of responseBodies) {
     const b = obj(body);

@@ -2,6 +2,11 @@
 
 Below, `dig` stands for `node <checkout>/dist/dig.mjs`: nothing installs a `dig` command, and on macOS and Linux that name is the DNS lookup tool.
 
+## 2.7.0 — 2026-12-22
+
+- Added the inspiration skill for finding visual references for anything, from posters and interfaces to venues and film stills. It searches for names rather than adjectives, looks beyond the obvious field, chooses by looking at each picture and credits the maker. Each reference is saved in the same short form, ready to group, compare or lay out.
+- Added `exa_images`, a free action that shows the assistant the pictures on up to eight public pages or picture links. It is part of the Exa source, so Exa must be switched on, but it needs no key and makes no Exa request. Pictures are not kept.
+
 ## 2.6.2 — 2026-12-15
 
 - Deep investigations now finish discovery and follow-up before a fresh verifier checks the proposed conclusions. A material correction goes back for another check. Researchers share the actual pictures needed to verify visual claims when the host supports it.

@@ -268,7 +268,7 @@ export const DEEP_RESEARCH_GUIDANCE =
 
 const METHOD_DESCRIPTION =
   "Read a Dig workflow or source method. " + DEEP_RESEARCH_GUIDANCE +
-  " Other workflows include dig, sourcing, library and setup. source_info lists source methods. Supply file to read a supporting file by its relative path.";
+  " Other workflows include dig, sourcing, inspiration, library and setup. source_info lists source methods. Supply file to read a supporting file by its relative path.";
 
 /**
  * Registers the MCP Skills extension, one prompt per enabled non-helper method, and the

@@ -138,7 +138,7 @@ describe("exa source plugin (Effect 4.1.5)", () => {
     assert.equal(exaSource.logo, "exa");
     assert.deepEqual(
       exaSource.actions.map((a) => a.name),
-      ["exa_search", "exa_contents", "exa_similar", "exa_research"],
+      ["exa_search", "exa_contents", "exa_similar", "exa_research", "exa_images"],
     );
     assert.equal(exaResearchAction.slow, true);
     assert.equal(exaSearchAction.slow, undefined);

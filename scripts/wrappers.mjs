@@ -27,7 +27,7 @@ const CODEX = {
   ...MANIFEST, skills: './skills/', mcpServers: './.mcp.json',
   interface: {
     displayName: 'Dig', shortDescription: 'Research, retained.',
-    longDescription: 'Research documents, repositories, papers, social platforms, commerce and prediction markets. Ask for a deep dive to follow leads across sources and check the conclusions. Use dedicated workflows for product sourcing and X investigations. Keep original responses and reports in a local evidence library.',
+    longDescription: 'Research documents, repositories, papers, social platforms, commerce and prediction markets. Ask for a deep dive to follow leads across sources and check the conclusions. Use dedicated workflows for product sourcing, visual inspiration and X investigations. Keep original responses and reports in a local evidence library.',
     developerName: AUTHOR.name, category: 'Research', capabilities: ['Read', 'Write', 'Interactive'],
     logo: './assets/logo.png', logoDark: './assets/logo-dark.png', composerIcon: './assets/icon.png', brandColor: BRAND, defaultPrompt: PROMPTS,
   },
@@ -50,7 +50,7 @@ const ANTIGRAVITY = {
 };
 // The core methods every installation has take their glyph here; a source's methods take theirs from the glyph table.
 const OWN_GLYPHS = { dig: 'shovel', library: 'library-big', setup: 'sliders-horizontal', sourcing: 'scan-search',
-  'deep-research': 'waypoints', 'commerce-deep-dive': 'shopping-cart', 'x-deep-dive': 'radar' };
+  inspiration: 'camera', 'deep-research': 'waypoints', 'commerce-deep-dive': 'shopping-cart', 'x-deep-dive': 'radar' };
 
 async function files(dir) {
   const out = [];
@@ -93,6 +93,7 @@ function openaiYaml(name, description, prompts) {
   const prompt = {
     dig: prompts[0], library: prompts[1], setup: prompts[2],
     sourcing: 'Use $dig:sourcing to trace this product to its supplier, compare delivered costs and check better alternatives.',
+    inspiration: 'Use $dig:inspiration to find visual references for this, look at each one and say what to borrow.',
     'deep-research': 'Use $dig:deep-research to investigate this question, follow missing evidence and independently check the conclusion.',
     'commerce-deep-dive': 'Use $dig:commerce-deep-dive to trace the maker, compare buying routes and verify the exact options.',
     'x-deep-dive': 'Use $dig:x-deep-dive to trace this claim on X, find original evidence and check what actually happened.',

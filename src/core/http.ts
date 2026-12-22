@@ -424,6 +424,8 @@ export const freeBytes = (
 ): Effect.Effect<
   {
     readonly status: number;
+    /** The address that answered, after any redirects. */
+    readonly url: string;
     readonly contentType: string;
     readonly bytes: Uint8Array;
     readonly exceededMaxBytes?: boolean;
@@ -481,17 +483,21 @@ export const freeBytes = (
     };
 
     const response = yield* withDeadline(client.execute(req), timeoutMs);
-    const contentType = response.headers["content-type"] ?? "application/octet-stream";
+    const answer = {
+      status: response.status,
+      url: response.request.url,
+      contentType: response.headers["content-type"] ?? "application/octet-stream",
+    };
     const location = response.headers["location"];
     if (response.status >= 300 && response.status < 400) {
-      return { status: response.status, contentType, bytes: new Uint8Array(0), ...(location ? { location } : {}) };
+      return { ...answer, bytes: new Uint8Array(0), ...(location ? { location } : {}) };
     }
 
     const remaining = timeoutMs - (performance.now() - startedAt);
     const maxBytes = options?.maxBytes;
     const contentLen = Number(response.headers["content-length"]);
     if (maxBytes !== undefined && Number.isFinite(contentLen) && contentLen > maxBytes) {
-      return { status: response.status, contentType, bytes: new Uint8Array(0), exceededMaxBytes: true };
+      return { ...answer, bytes: new Uint8Array(0), exceededMaxBytes: true };
     }
 
     const chunks: Uint8Array[] = [];
@@ -515,7 +521,7 @@ export const freeBytes = (
     );
     yield* withDeadline(readBody, remaining);
     if (exceeded) {
-      return { status: response.status, contentType, bytes: new Uint8Array(0), exceededMaxBytes: true };
+      return { ...answer, bytes: new Uint8Array(0), exceededMaxBytes: true };
     }
     const merged = new Uint8Array(total);
     let offset = 0;
@@ -523,7 +529,7 @@ export const freeBytes = (
       merged.set(c, offset);
       offset += c.byteLength;
     }
-    return { status: response.status, contentType, bytes: merged };
+    return { ...answer, bytes: merged };
   }).pipe(
     Effect.scoped,
     withRedaction,

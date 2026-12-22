@@ -41,9 +41,13 @@ If the host shows only a summary, repeat the free `library_*` read or `source_in
 
 ## Give the model the picture
 
-When a visual detail matters, get the actual image into the receiving model's context. In a code-mode client emit each returned MCP `image` block with the host's image function. Printing the text or serializing the result loses the visual evidence. For X use `x_images` with the exact media URLs. For public catalog photos follow the listing checks in `method({name:"sourcing",file:"references/listings.md"})`. A reverse image search returns leads, not a visual inspection.
+When a visual detail matters, get the actual image into the receiving model's context. In a code-mode client emit each returned MCP `image` block with the host's image function. Printing the text or serializing the result loses the visual evidence. For X use `x_images` with the exact media URLs. For any other public page or picture use `exa_images`, which is free. For public catalog photos follow the listing checks in `method({name:"sourcing",file:"references/listings.md"})`. A reverse image search returns leads, not a visual inspection.
 
 Arrange the handoff while the source is open. Share the same pixels as a host attachment or an accessible local image with the parent and verifier when authorized. Open the file with the host's image viewer. Preserve the source URL, receipt, position and variant. Keep temporary images private and outside the library. Do not upload a private image, repeat a paid search or assume another conversation received the same media. If only a link or a worker's description came through, say who saw the picture and leave unseen details unverified.
+
+## Find visual inspiration
+
+For visual references, a moodboard, examples of a look or “more like this”, in any field, read `method({name:"inspiration"})`. It is a workflow for the initiating thread, never a planned method or report source.
 
 ## Trace a product across markets
 
@@ -55,7 +59,7 @@ Pick a source only because it answers a named part of the question; never run ev
 
 Before choosing among paid tools, look at each source's `history` in `source_info`: what this library's own calls to each tool have cost over the last 90 days, how long they took and how often they failed. It is a record of past calls here, not a price list. The first line of every provider call's result gives the call's cost and what the dig has cost so far; watch it. Dig may ask the person before a paid call: whether to send it, when its typical cost is at or above the amount they set or unknown, and whether to raise the ceiling, when the dig has reached any configured spending cap (US dollars, provider credits, X post or account reads, or unknown-cost calls). A refusal or a declined question means the call did not run: tell the user and stop, and never work around it by using another dig, changing the setting or using another tool for the same request.
 
-- `exa`: targeted document discovery, page extraction, similar pages; deep research only on request.
+- `exa`: targeted document discovery, page extraction, similar pages, and the pictures on public pages; deep research only on request.
 - `firecrawl`: reading JS-rendered, anti-bot, or SPA web pages as clean Markdown (`firecrawl_scrape`) and mapping URLs on a single domain (`firecrawl_map`) when plain fetch or Exa extraction comes back thin or blocked. For a known PDF needing OCR, physical page citations or layout, use `firecrawl_scrape` with an explicit `pdf.maxPages` within budget.
 - `wayback`: what a web page said on a given date and how it changed, from the Internet Archive's captures; the page behind a dead link.
 - `deepwiki`: structure and Q&A for one named public GitHub repository.

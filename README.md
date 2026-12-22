@@ -93,13 +93,13 @@ then install `dig` from `dig-local` in Codex's plugin browser.
 
 ## Sources
 
-**30 sources and 2 shared tools · 45 methods · 110 actions · 47 tools the model sees, with every source on**
+**30 sources and 2 shared tools · 46 methods · 111 actions · 47 tools the model sees, with every source on**
 
 Each source and each shared tool is one tool, named after it (`hackernews`, `x`, `papers`, `google_ads`). A call names one of its actions, such as `x_post` or `papers_openalex_search`. With every source on, the model sees those 32 source/tool entries and 15 core Dig tools (including `open_library` and `method`).
 
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Source | What you get |
 | :---: | --- | --- |
-| <img src="docs/logos/exa.svg" width="22" height="22" alt=""> | **Exa** | Web search, page text, dynamic highlights and opt-in deep research |
+| <img src="docs/logos/exa.svg" width="22" height="22" alt=""> | **Exa** | Web search, page text, the pictures on public pages, dynamic highlights and opt-in deep research |
 |  | **Firecrawl** | JS-rendered pages, PDF extraction with OCR and page coordinates, and site maps |
 |  | **Wayback&nbsp;Machine** | What a web page said on a given date, from the Internet Archive |
 | <img src="docs/logos/github.svg" width="22" height="22" alt=""> | **GitHub** | Repositories, their activity and source code |
@@ -158,6 +158,8 @@ Ask for a method by name (“use Dig's x-judge method”) or let the assistant c
 For a new development on X, ask for a recent search including replies and original reports. For a trend, ask for counts over equal, complete time windows. Dig shows which posts it sampled and where the counts have gaps.
 
 For cross-market research, try “Use Dig’s sourcing skill on this listing. Who makes this version? What do Chinese owners say? Compare the cost of one delivered to the US, the easiest purchase and a better alternative.” The [sourcing skill](skills/sourcing/SKILL.md) checks your requirements against specific variants and components before comparing prices. It flags lookalikes, missing evidence and trade-offs. Alibaba.com and eBay page coverage depends on document retrieval. See [marketplace research](docs/sources.md#marketplace-research).
+
+For visual references, try “Use Dig’s inspiration skill to find posters where one shape carries the rhythm, and include a few from outside graphic design.” The [inspiration skill](skills/inspiration/SKILL.md) works for any subject. The assistant looks at every picture before recommending it, credits the maker and says what kind of picture it is. It searches with Exa, and looking at pictures is free.
 
 For questions a developer answered in a few words, ask Dig to find their replies by the wording of the parent post. `library_x_posts` connects posts already collected in a dig, even when a search and a later reply lookup produced separate receipts. It can suggest a focused follow-up query. Running that query is a separate paid action.
 
